@@ -40,9 +40,9 @@ make CROSS_PREFIX=/path/to/toolchain/bin/aarch64-buildroot-linux-gnu-
 Output：`build/dualseedds_libretro.so`
 
 > The core option keys (`seedlessds_*`) and the exported frontend symbols
-> (`seedlessds_hinge`, `seedlessds_pace_timing`, `seedlessds_wireless_active`)
-> keep their original names so existing RetroArch configs and ClamOS
-> integrations continue to work.
+> (`seedlessds_hinge`, `seedlessds_pace_timing`, `seedlessds_wireless_active`,
+> `seedlessds_wireless_peers`) keep their original names so existing RetroArch
+> configs and ClamOS integrations continue to work.
 
 Requires CMake ≥ 3.18 and pthread. If the target lacks zlib, zlib 1.3.1 is fetched and linked statically. The first configure also downloads UnRAR / LZMA SDK.
 

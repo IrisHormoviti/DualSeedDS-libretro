@@ -233,6 +233,12 @@ int main(void)
         seedless_direct_lan_stop();
         return 1;
     }
+    if (seedless_direct_lan_active_peers() != 0u) {
+        fprintf(stderr, "FAIL: beacon-only discovery counted as a session\n");
+        close(peer_sock);
+        seedless_direct_lan_stop();
+        return 1;
+    }
 
     for (uint8_t k = 0; k <= 3; k++) {
         uint8_t payload[16];
@@ -297,6 +303,13 @@ int main(void)
         }
     }
     pthread_mutex_unlock(&rx_mutex);
+
+    if (seedless_direct_lan_active_peers() != 1u) {
+        fprintf(stderr, "FAIL: peer that sent frames is not an active session\n");
+        close(peer_sock);
+        seedless_direct_lan_stop();
+        return 1;
+    }
 
     /* 3. Outbound send with RLE compression -> peer receives over TCP -> echo
      * back to verify RX RLE decode round-trip. */

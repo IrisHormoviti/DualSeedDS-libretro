@@ -221,7 +221,6 @@ void sched_scanline_event(void *machine, void *argument) {
         sig = 0xc0;
     } else if (code == 0xd6) {
         unsigned char *p = &((nds_t *)machine)->gpu.engine[0].no_framebuffer;
-        pacer_run(machine);
         uint32_t m = (uint8_t)((nds_t *)machine)->benchmark.pass_flags;
         uint32_t n = *(uint8_t *)p;
         uint32_t arg = ((m & 8) == 0) ? n : 1u;

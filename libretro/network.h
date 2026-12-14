@@ -10,6 +10,7 @@ void seedless_network_pump(void);
 int seedless_network_is_waiting(void);
 int seedless_network_has_pending_tx(void);
 int seedless_network_session_active(void);
+int seedless_network_session_peers(void);
 int seedless_network_wireless_active(void);
 typedef enum seedless_wireless_transport {
     SEEDLESS_WIRELESS_TRANSPORT_AUTO,

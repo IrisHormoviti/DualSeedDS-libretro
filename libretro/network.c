@@ -747,6 +747,18 @@ int seedless_network_session_active(void)
     return network_active();
 }
 
+/* Another console is taking part in the session, not just listening: a
+ * transport is connected and frames are flowing. The clamshell suspend uses
+ * this; the radio being on alone is not a session. */
+int seedless_network_session_peers(void)
+{
+    if (using_melonds())
+        return seedless_melonds_lan_ready();
+    if (use_netpacket())
+        return atomic_load(&session_active_flag) != 0;
+    return seedless_direct_lan_active_peers() > 0;
+}
+
 int seedless_network_wireless_active(void)
 {
     int enabled;

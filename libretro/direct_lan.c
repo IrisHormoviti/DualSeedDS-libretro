@@ -52,6 +52,7 @@ typedef struct direct_peer {
     uint32_t instance;
     uint64_t fingerprint;
     uint64_t last_seen_ms;
+    uint64_t last_frame_ms;
     int tcp_fd;
     int connecting;
     int hello_sent;
@@ -993,6 +994,7 @@ static void drain_tcp_peer(int fd)
             peer->rx_len = rem;
 
             if (deliver && receive_packet) {
+                peer->last_frame_ms = now_ms();
                 /* Never hold state_mutex across receive_packet() to avoid
                  * lock-order inversion with queue_mutex. */
                 pthread_mutex_unlock(&state_mutex);
@@ -1257,6 +1259,22 @@ unsigned seedless_direct_lan_peers(void)
     pthread_mutex_lock(&state_mutex);
     for (unsigned i = 0; i < peer_count; i++) {
         if (peers[i].instance != 0)
+            count++;
+    }
+    pthread_mutex_unlock(&state_mutex);
+    return count;
+}
+
+/* Peers that have exchanged DS wireless frames recently, unlike a beacon-only
+ * discovery. A console that is merely in range is not in this session. */
+unsigned seedless_direct_lan_active_peers(void)
+{
+    uint64_t now = now_ms();
+    unsigned count = 0;
+    pthread_mutex_lock(&state_mutex);
+    for (unsigned i = 0; i < peer_count; i++) {
+        if (peers[i].instance != 0 && peers[i].last_frame_ms &&
+            now - peers[i].last_frame_ms <= DIRECT_PEER_TIMEOUT_MS)
             count++;
     }
     pthread_mutex_unlock(&state_mutex);

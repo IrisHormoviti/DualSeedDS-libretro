@@ -252,6 +252,15 @@ int seedlessds_wireless_active(void)
     return seedless_network_wireless_active();
 }
 
+/* Frontend extension: whether another console is in the wireless session.
+ * A frontend uses it to keep a savestate from dropping a peer that is
+ * actually connected, instead of refusing to save whenever the radio is on. */
+__attribute__((visibility("default")))
+int seedlessds_wireless_peers(void)
+{
+    return seedless_network_session_peers();
+}
+
 /* Frontend extension: set the emulated lid. A frontend maps a host sleep
  * to it, so games get their sleep behaviour and wake on the lid-open IRQ. */
 __attribute__((visibility("default")))

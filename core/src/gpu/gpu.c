@@ -348,6 +348,7 @@ void gpu_frame_close(uint8_t *ctx) {
 
     uint8_t *end_a = ctx + FRAME_MARK_A;
     uint8_t *end_b = ctx + FRAME_MARK_B;
+    int paced = 0;
 
     if (!(flags[0] & 0x20)) {
         if (active->show_fps != 0) {
@@ -418,9 +419,17 @@ void gpu_frame_close(uint8_t *ctx) {
 
             if (end_b[0] == 0) gpu2d_worker_signal_request_bit(state);
             if (end_a[0] == 0) gpu2d_worker_signal_request_bit(state ^ 1u);
+            /* Pace immediately before the flip. Sleeping earlier in vblank
+             * leaves variable frame work between the wake and the flip, which
+             * shifts the flip timestamp by that work every frame. */
+            pacer_run(n2);
+            paced = 1;
             platform_doublebuffer_flip_signal();
         }
     }
+
+    if (!paced)
+        pacer_run(n2);
 
     if (active->threaded_3d != 0 && !(flags[0] & 8))
 

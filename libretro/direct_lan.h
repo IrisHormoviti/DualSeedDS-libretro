@@ -19,6 +19,7 @@ int seedless_direct_lan_start(void);
 void seedless_direct_lan_stop(void);
 int seedless_direct_lan_ready(void);
 unsigned seedless_direct_lan_peers(void);
+unsigned seedless_direct_lan_active_peers(void);
 int seedless_direct_lan_send(uint8_t kind, uint16_t aid, uint64_t timestamp,
                              const void *payload, size_t length);
 void seedless_direct_lan_pump(void);
