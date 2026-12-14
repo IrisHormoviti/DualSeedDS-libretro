@@ -23,7 +23,7 @@ usage() {
     cat <<'EOF'
 Usage: launch-local-wireless.sh [options] [rom]
 
-Launch deployed SeedlessDS builds on ClamOS and Android tablet.
+Launch deployed DualSeedDS builds on ClamOS and Android tablet.
 
 ClamOS is reached over the USB debug link when the cable is in its USB-C data
 port, so control keeps working while its radio is off or hosting the local

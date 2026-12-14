@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-/* Maps 1:1 onto SeedlessDS / DraStic config_bits (see core config_unpack_word). */
+/* Maps 1:1 onto DualSeedDS / DraStic config_bits (see core config_unpack_word). */
 
 struct retro_core_option_v2_category option_cats_us[] = {
    {
@@ -60,7 +60,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
       "seedlessds_local_wireless_transport",
       "Local Wireless Transport",
       NULL,
-      "Automatic uses the frontend's netplay session when one is active and otherwise connects SeedlessDS peers directly over TCP (with UDP discovery) on the local network. Libretro Netpacket requires netplay. Direct LAN needs no session setup.",
+      "Automatic uses the frontend's netplay session when one is active and otherwise connects DualSeedDS peers directly over TCP (with UDP discovery) on the local network. Libretro Netpacket requires netplay. Direct LAN needs no session setup.",
       NULL,
       "wireless",
       {

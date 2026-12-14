@@ -49,7 +49,7 @@ void jit_warm_cache_profile_read(uint64_t *loaded, uint64_t *signature_skips,
 #define RECON_PRESENT_PREDICATE 1u
 #define RECON_PRESENT_NO_UPLOAD 4u
 
-#define CORE_NAME "SeedlessDS"
+#define CORE_NAME "DualSeedDS"
 #define CORE_VERSION "0.1.0"
 
 static retro_log_printf_t log_cb;
@@ -197,7 +197,7 @@ static void report_jit_profile(void)
     jit_warm_cache_profile_read(&warm_loaded, &signature_skips,
         &already_compiled, &candidates, &warm_compiled, &native_restored);
     fprintf(stderr,
-        "SeedlessDS JIT profile: blocks=%llu analysis_us=%llu dispatch_primary_miss=%llu secondary_way0=%llu secondary_way1=%llu ldm=%llu/%llu gxfifo_stm=%llu/%llu warm_loaded=%llu warm_candidates=%llu warm_compiled=%llu native_restored=%llu signature_skips=%llu already_compiled=%llu\n",
+        "DualSeedDS JIT profile: blocks=%llu analysis_us=%llu dispatch_primary_miss=%llu secondary_way0=%llu secondary_way1=%llu ldm=%llu/%llu gxfifo_stm=%llu/%llu warm_loaded=%llu warm_candidates=%llu warm_compiled=%llu native_restored=%llu signature_skips=%llu already_compiled=%llu\n",
         (unsigned long long)blocks, (unsigned long long)analysis_us,
         (unsigned long long)misses, (unsigned long long)secondary_way0,
         (unsigned long long)secondary_way1,
@@ -226,7 +226,7 @@ static void report_compute_profile(void)
     double gpu_scale = profile.gpu_timed_draws
         ? 1.0 / (double)profile.gpu_timed_draws / 1000.0 : 0.0;
     fprintf(stderr,
-        "SeedlessDS compute profile: draws=%llu upload_us=%.2f submit_us=%.2f "
+        "DualSeedDS compute profile: draws=%llu upload_us=%.2f submit_us=%.2f "
         "map_wait_us=%.2f copy_us=%.2f gpu_us=%.2f gpu_timed=%llu "
         "gpu_disjoint=%llu\n",
         (unsigned long long)profile.draws,
@@ -304,6 +304,11 @@ static void install_system_file(const char *name)
     snprintf(src, sizeof src, "%s/%s", g_system_dir, name);
     in = fopen(src, "rb");
     if (!in) {
+        snprintf(src, sizeof src, "%s/DualSeedDS/%s", g_system_dir, name);
+        in = fopen(src, "rb");
+    }
+    if (!in) {
+        /* Keep firmware installed under the pre-rename directory working. */
         snprintf(src, sizeof src, "%s/SeedlessDS/%s", g_system_dir, name);
         in = fopen(src, "rb");
     }
@@ -1526,7 +1531,7 @@ void retro_run(void)
             double fps = window_s > 0.0 ? (double)pace_frames / window_s : 0.0;
             char pace_msg[256];
             snprintf(pace_msg, sizeof(pace_msg),
-                "SeedlessDS: pace stats fps=%.1f run(avg=%lluus max=%lluus) gap(avg=%lluus max=%lluus) flip(avg=%lluus max=%lluus) video(avg=%lluus) audio(avg=%lluus)",
+                "DualSeedDS: pace stats fps=%.1f run(avg=%lluus max=%lluus) gap(avg=%lluus max=%lluus) flip(avg=%lluus max=%lluus) video(avg=%lluus) audio(avg=%lluus)",
                 fps,
                 (unsigned long long)(pace_run_total_us / pace_frames),
                 (unsigned long long)pace_run_max_us,
@@ -1536,7 +1541,7 @@ void retro_run(void)
                 (unsigned long long)pace_flip_max_us,
                 (unsigned long long)(pace_video_total_us / pace_frames),
                 (unsigned long long)(pace_audio_total_us / pace_frames));
-            fprintf(stderr, "[SeedlessDS INFO] %s\n", pace_msg);
+            fprintf(stderr, "[DualSeedDS INFO] %s\n", pace_msg);
             fflush(stderr);
             if (log_cb)
                 log_cb(RETRO_LOG_INFO, "%s\n", pace_msg);
@@ -1710,7 +1715,7 @@ static void apply_firmware_user(void)
         frontend_name != NULL && frontend_name[0] != '\0')
         name = frontend_name;
     if (name == NULL || name[0] == '\0')
-        name = "SeedlessDS";
+        name = "DualSeedDS";
 
     /* The DS firmware has no separate region field: the region picks the
      * system language stored in the user settings, which is what the

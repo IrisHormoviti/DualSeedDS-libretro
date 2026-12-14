@@ -1,4 +1,4 @@
-# SeedlessDS-libretro
+# DualSeedDS-libretro
 
 A libretro Nintendo DS core built on [SeedlessDS-Core](https://github.com/SapphireRhodonite/SeedlessDS-Core).
 
@@ -15,8 +15,8 @@ This specific fork is adapted for running on [ClamOS](https://github.com/IrisHor
 - Standard NDS buttons + touch (Pointer / Mouse on the lower screen)
 - Virtual stylus: right stick moves the cursor, R3 presses the lower screen; crosshair overlay
 - Left stick acts as the D-pad
-- BIOS / Firmware under the system directory (same filenames as SeedlessDS)
-- Core options map DraStic / Seedless `config_bits` (frameskip, hires 3D, audio, saves, Slot-2, etc.)
+- BIOS / Firmware under the system directory (same filenames as SeedlessDS-Core)
+- Core options map DraStic / SeedlessDS-Core `config_bits` (frameskip, hires 3D, audio, saves, Slot-2, etc.)
 - `seedlessds_hinge()` frontend extension maps a host sleep to the emulated
   lid, so games get their sleep behaviour and wake on the lid-open IRQ
 
@@ -37,16 +37,21 @@ make CROSS=aarch64-linux-gnu-
 make CROSS_PREFIX=/path/to/toolchain/bin/aarch64-buildroot-linux-gnu-
 ```
 
-Output：`build/seedlessds_libretro.so`
+Output：`build/dualseedds_libretro.so`
+
+> The core option keys (`seedlessds_*`) and the exported frontend symbols
+> (`seedlessds_hinge`, `seedlessds_pace_timing`, `seedlessds_wireless_active`)
+> keep their original names so existing RetroArch configs and ClamOS
+> integrations continue to work.
 
 Requires CMake ≥ 3.18 and pthread. If the target lacks zlib, zlib 1.3.1 is fetched and linked statically. The first configure also downloads UnRAR / LZMA SDK.
 
 ### DS wireless
 
 Enable **Local Wireless Multiplayer** for DS-to-DS wireless and Download Play.
-**Local Wireless Transport** defaults to `Automatic`. In that mode Seedless
+**Local Wireless Transport** defaults to `Automatic`. In that mode DualSeedDS
 uses the frontend's netplay session when one is active and otherwise connects
-SeedlessDS peers directly over UDP on the local network. No netplay session,
+DualSeedDS peers directly over UDP on the local network. No netplay session,
 host setting or libretro option is needed for local play: both instances start
 when the game raises its wireless hardware, discover each other with a beacon on
 UDP 7065, and exchange frames as a peer mesh. Frames are zero-run compressed on
@@ -158,7 +163,7 @@ Once per emulated frame it samples the ARM9 and ARM7 PCs, then prioritizes
 repeatedly sampled blocks for precompilation on the next normal JIT-enabled
 boot. During savestate restore, manifest entries are revalidated and warmed
 after the saved memory has been restored; direct-ROM boot seeds are skipped.
-On a direct header boot, Seedless also seeds any ARM9 and ARM7 executable
+On a direct header boot, DualSeedDS also seeds any ARM9 and ARM7 executable
 entry points that the manifest did not already warm. The JIT's existing
 direct-branch linking discovers reachable blocks; modified code and overlays
 still use normal runtime compilation and invalidation.
@@ -166,7 +171,7 @@ still use normal runtime compilation and invalidation.
 In addition to the warm-start manifest, the AArch64 JIT now writes a persistent
 native snapshot in the current user's private `~/.cache/seedless-native-jit`
 directory. It contains generated code and lookup/invalidation state from
-blocks observed in prior play sessions. On a normal ROM boot, Seedless restores
+blocks observed in prior play sessions. On a normal ROM boot, DualSeedDS restores
 it only when the compiler/emitter ABI, bus mapping, ROM identity, and full
 guest-instruction signatures all match; any
 failure leaves the standard JIT path active. It also validates guest data
@@ -191,7 +196,7 @@ KMS frontend have different presentation paths.
 [BananaLinux build recipe](https://github.com/JorreFog/BananaLinux/blob/main/buildroot/package/bananads/bananads.mk)
 [BananaDS performance results](https://github.com/JorreFog/BananaLinux/blob/main/docs/PERFORMANCE-0.5.0.md)
 
-Seedless already links JIT blocks and rejects primitives with a common clip-plane
+DualSeedDS already links JIT blocks and rejects primitives with a common clip-plane
 outcode. Two candidates to evaluate against that baseline are BananaDS's cheaper
 indirect JIT exits (`0342`–`0345`) and its reuse of unchanged 2D output. Use a
 profile to pick between them. Changes to JIT exits need tests for CPU timing,
@@ -202,7 +207,7 @@ mid-frame writes, display capture, and savestate restore.
 For Mali, measure the software and GLES paths at matching settings and separate
 GPU dispatch time from readback stalls. If the readback dominates, evaluate
 melonDS's GPU-resident 2D composition and capture in a standalone GPL build
-before choosing a Seedless integration. For faster startup, first measure ROM
+before choosing a DualSeedDS integration. For faster startup, first measure ROM
 loading and JIT compilation separately. Use a recorded startup block set to
 evaluate prewarming while retaining JIT fallback for overlays and modified code.
 [melonDS GPU compositor](https://github.com/melonDS-emu/melonDS/blob/906e9ebb27da8c6a715cd7abab4abfe8a8d29427/src/GPU_OpenGL.cpp)
@@ -216,7 +221,7 @@ stalls. Tune these frontend settings independently of emulated audio generation.
 
 ## Usage
 
-1. Place `seedlessds_libretro.so` and `seedlessds_libretro.info` in RetroArch’s cores / info directories.
+1. Place `dualseedds_libretro.so` and `dualseedds_libretro.info` in RetroArch’s cores / info directories.
 
 2. Put BIOS / Firmware in the RetroArch **System Directory** (the core copies them to `$system/User/system/`):
    - `nds_bios_arm9.bin` / `nds_bios_arm7.bin`（`*_replacement.bin`）
@@ -229,7 +234,7 @@ The core uses `SEEDLESS_ROOT` (defaults to the System Directory) to find BIOS an
 ---
 
 ## Core options
-Configure under RetroArch Quick Menu → Core Options. Options map to Seedless / DraStic `config_bits` by category; some require a **ROM reload** (marked Restart).
+Configure under RetroArch Quick Menu → Core Options. Options map to DualSeedDS / DraStic `config_bits` by category; some require a **ROM reload** (marked Restart).
 
 | Category | Main options |
 |---------------|------------------------|

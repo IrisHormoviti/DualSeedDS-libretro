@@ -1,4 +1,4 @@
-# SeedlessDS Workspace Rules
+# DualSeedDS Workspace Rules
 
 ## Wireless / HLE Debugging & Verification
 - **Anchor to SDK & disassembly first**: Before deploying to devices or asking the user to re-test, verify every struct layout, state machine transition, and PXI/hardware sequence against `refs/mkds-netcode lite/refs/NitroSDK/`, ROM disassembly, and local tests.
@@ -7,6 +7,6 @@
 - **Complete all requested targets**: When multiple games or code paths are reported broken (e.g., both MKDS and NSMB), investigate and verify all of them before reporting completion.
 
 ## ClamOS Deployment (`10.55.0.1`)
-- `/home/.local/lib/libretro/seedlessds_libretro.so` is a bind-mount over `/home/.scratch/seedlessds_libretro.so`. After `scp`ing a new build to `/home/.scratch/seedlessds_libretro.so`, always run:
-  `umount -l /home/.local/lib/libretro/seedlessds_libretro.so 2>/dev/null || true; mount --bind /home/.scratch/seedlessds_libretro.so /home/.local/lib/libretro/seedlessds_libretro.so`
+- `/home/.local/lib/libretro/dualseedds_libretro.so` is a bind-mount over `/home/.scratch/dualseedds_libretro.so`. After `scp`ing a new build to `/home/.scratch/dualseedds_libretro.so`, always run:
+  `umount -l /home/.local/lib/libretro/dualseedds_libretro.so 2>/dev/null || true; mount --bind /home/.scratch/dualseedds_libretro.so /home/.local/lib/libretro/dualseedds_libretro.so`
   and verify both paths report the same `md5sum`.

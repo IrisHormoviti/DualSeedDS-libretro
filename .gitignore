@@ -6,6 +6,8 @@
 .externalNativeBuild
 /build
 /build-*
+/CMakeCache.txt
+/CMakeFiles/
 /app/build
 /captures
 /local.properties

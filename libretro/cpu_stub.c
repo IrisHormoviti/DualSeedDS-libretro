@@ -9,7 +9,7 @@ static int stub_init(nds_t *m, arm_t *c)
 {
     (void)m;
     (void)c;
-    fprintf(stderr, "SeedlessDS-libretro: CPU JIT requires AArch64. "
+    fprintf(stderr, "DualSeedDS-libretro: CPU JIT requires AArch64. "
                     "This host build cannot run games.\n");
     return -1;
 }

@@ -108,7 +108,7 @@ static GLuint compile_program(const char *body, bool textured)
     gl.GetShaderiv(shader, GL_COMPILE_STATUS, &ok);
     if (!ok) {
         gl.GetShaderInfoLog(shader, sizeof(log), NULL, log);
-        fprintf(stderr, "[SeedlessDS compute] shader compilation failed: %s\n", log);
+        fprintf(stderr, "[DualSeedDS compute] shader compilation failed: %s\n", log);
         gl.DeleteShader(shader);
         return 0;
     }
@@ -119,7 +119,7 @@ static GLuint compile_program(const char *body, bool textured)
     gl.GetProgramiv(program, GL_LINK_STATUS, &ok);
     if (!ok) {
         gl.GetProgramInfoLog(program, sizeof(log), NULL, log);
-        fprintf(stderr, "[SeedlessDS compute] program linkage failed: %s\n", log);
+        fprintf(stderr, "[DualSeedDS compute] program linkage failed: %s\n", log);
         gl.DeleteProgram(program);
         return 0;
     }
@@ -154,7 +154,7 @@ static bool init_resources(void)
 {
 #define LOAD(type,name) gl.name = (PFNGL##type##PROC)eglGetProcAddress("gl" #name); if (!gl.name) return false;
     FUNCTIONS(LOAD)
-    fprintf(stderr, "[SeedlessDS compute] %s, %s\n", gl.GetString(GL_RENDERER), gl.GetString(GL_VERSION));
+    fprintf(stderr, "[DualSeedDS compute] %s, %s\n", gl.GetString(GL_RENDERER), gl.GetString(GL_VERSION));
 #ifdef SEEDLESS_COMPUTE_PROFILE
     if (has_extension("GL_EXT_disjoint_timer_query")) {
         gpu_timer.gen = (fn_gen_queries_ext)eglGetProcAddress("glGenQueriesEXT");
@@ -169,7 +169,7 @@ static bool init_resources(void)
             memset(&gpu_timer, 0, sizeof(gpu_timer));
         }
     }
-    fprintf(stderr, "[SeedlessDS compute] GPU timer queries %s\n",
+    fprintf(stderr, "[DualSeedDS compute] GPU timer queries %s\n",
             gpu_timer.query ? "available" : "unavailable");
 #endif
     gl.GenBuffers(5, buffers);
@@ -344,6 +344,6 @@ bool compute_gl_draw(const compute_span *spans, unsigned count, const uint32_t *
     __atomic_fetch_add(&profile.map_wait_ns, map_end - map_start, __ATOMIC_RELAXED);
     __atomic_fetch_add(&profile.copy_ns, copy_end - copy_start, __ATOMIC_RELAXED);
 #endif
-    if (!ok || error) fprintf(stderr, "[SeedlessDS compute] dispatch/readback failed (GL %#x)\n", error);
+    if (!ok || error) fprintf(stderr, "[DualSeedDS compute] dispatch/readback failed (GL %#x)\n", error);
     return ok && !error;
 }

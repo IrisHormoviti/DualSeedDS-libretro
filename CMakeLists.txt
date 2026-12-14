@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-project(seedlessds_libretro C CXX ASM)
+project(dualseedds_libretro C CXX ASM)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 14)
@@ -116,17 +116,17 @@ if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64"
         libretro/cpu_stub.c)
 endif()
 
-add_library(seedlessds_libretro SHARED
+add_library(dualseedds_libretro SHARED
     ${SEEDLESS_LIBRETRO_SOURCES}
     $<TARGET_OBJECTS:recon_fn>
 )
 
-set_target_properties(seedlessds_libretro PROPERTIES
+set_target_properties(dualseedds_libretro PROPERTIES
     PREFIX ""
-    OUTPUT_NAME "seedlessds_libretro"
+    OUTPUT_NAME "dualseedds_libretro"
 )
 
-target_include_directories(seedlessds_libretro PRIVATE
+target_include_directories(dualseedds_libretro PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/deps"
     "${CMAKE_CURRENT_SOURCE_DIR}/libretro"
     "${SEEDLESS_CORE_DIR}/include"
@@ -135,7 +135,7 @@ target_include_directories(seedlessds_libretro PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}"
 )
 
-target_compile_definitions(seedlessds_libretro PRIVATE
+target_compile_definitions(dualseedds_libretro PRIVATE
     _GNU_SOURCE
     SEEDLESS_LIBRETRO=1
 )
@@ -166,26 +166,26 @@ add_custom_command(
     DEPENDS "${SEEDLESS_NAT_MANIFEST}" "${CMAKE_CURRENT_SOURCE_DIR}/libretro/nat-rs/Cargo.lock"
         "${CMAKE_CURRENT_SOURCE_DIR}/libretro/nat-rs/src/lib.rs"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    COMMENT "Building SeedlessDS Rust user-mode NAT"
+    COMMENT "Building DualSeedDS Rust user-mode NAT"
     VERBATIM
 )
 add_custom_target(seedlessds_nat_build DEPENDS "${SEEDLESS_NAT_ARCHIVE}")
-add_dependencies(seedlessds_libretro seedlessds_nat_build)
-target_link_libraries(seedlessds_libretro PRIVATE "${SEEDLESS_NAT_ARCHIVE}")
+add_dependencies(dualseedds_libretro seedlessds_nat_build)
+target_link_libraries(dualseedds_libretro PRIVATE "${SEEDLESS_NAT_ARCHIVE}")
 if(SEEDLESS_JIT_PROFILE)
-    target_compile_definitions(seedlessds_libretro PRIVATE SEEDLESS_JIT_PROFILE=1)
+    target_compile_definitions(dualseedds_libretro PRIVATE SEEDLESS_JIT_PROFILE=1)
 endif()
 if(SEEDLESS_COMPUTE_PROFILE)
-    target_compile_definitions(seedlessds_libretro PRIVATE SEEDLESS_COMPUTE_PROFILE=1)
+    target_compile_definitions(dualseedds_libretro PRIVATE SEEDLESS_COMPUTE_PROFILE=1)
 endif()
 
-target_compile_options(seedlessds_libretro PRIVATE
+target_compile_options(dualseedds_libretro PRIVATE
     -fno-strict-aliasing
     -Wall
     -Wno-unused-parameter
 )
 
-target_link_libraries(seedlessds_libretro PRIVATE
+target_link_libraries(dualseedds_libretro PRIVATE
     seedless_lua
     seedless_unrar
     seedless_lzma
@@ -235,7 +235,7 @@ if(SEEDLESS_ENABLE_IPO)
 endif()
 
 if(SEEDLESS_IPO_ACTIVE)
-    set_property(TARGET recon_fn seedlessds_libretro
+    set_property(TARGET recon_fn dualseedds_libretro
         PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
     foreach(target IN ITEMS seedless_lua seedless_unrar seedless_lzma zlibstatic zlib)
         if(TARGET ${target})
@@ -245,7 +245,7 @@ if(SEEDLESS_IPO_ACTIVE)
 endif()
 
 if(NOT APPLE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/link.T")
-    target_link_options(seedlessds_libretro PRIVATE
+    target_link_options(dualseedds_libretro PRIVATE
         -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/link.T
         -Wl,-Bsymbolic)
 endif()
@@ -304,7 +304,7 @@ if(SEEDLESS_ARM_CPU)
     endif()
     set(SEEDLESS_ARM_CPU_FLAG "${SEEDLESS_CPU_FLAG}")
 
-    foreach(target IN ITEMS recon_fn seedlessds_libretro
+    foreach(target IN ITEMS recon_fn dualseedds_libretro
             seedless_lua seedless_unrar seedless_lzma zlibstatic zlib)
         if(NOT TARGET ${target})
             continue()
@@ -355,9 +355,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
 endif()
 
-install(TARGETS seedlessds_libretro LIBRARY DESTINATION lib/libretro)
-install(FILES seedlessds_libretro.info DESTINATION share/libretro/info OPTIONAL)
+install(TARGETS dualseedds_libretro LIBRARY DESTINATION lib/libretro)
+install(FILES dualseedds_libretro.info DESTINATION share/libretro/info OPTIONAL)
 # Android RetroArch installs manually staged cores with an Android suffix.
 # Keep the matching metadata basename so content extension filtering survives.
-install(FILES seedlessds_libretro.info DESTINATION share/libretro/info
-    RENAME seedlessds_libretro_android.info OPTIONAL)
+install(FILES dualseedds_libretro.info DESTINATION share/libretro/info
+    RENAME dualseedds_libretro_android.info OPTIONAL)

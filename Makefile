@@ -1,7 +1,7 @@
-# SeedlessDS libretro core
+# DualSeedDS libretro core
 # AArch64 host or cross-toolchain required (SeedlessDS-Core JIT).
 
-TARGET := seedlessds_libretro
+TARGET := dualseedds_libretro
 BUILD  ?= build
 CMAKE  ?= cmake
 

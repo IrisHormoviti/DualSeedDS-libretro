@@ -202,7 +202,7 @@ void compute_start(bool verify)
 bool compute_report(void)
 {
     if (batch.rendered || batch.fallback)
-        fprintf(stderr, "[SeedlessDS compute] %llu GPU frames, %llu CPU fallback, "
+        fprintf(stderr, "[DualSeedDS compute] %llu GPU frames, %llu CPU fallback, "
                 "%llu compared, %llu mismatches, %llu GPU edge resolves\n",
             (unsigned long long)batch.rendered, (unsigned long long)batch.fallback,
             (unsigned long long)batch.compared, (unsigned long long)batch.mismatches,
@@ -357,7 +357,7 @@ void compute_check(const uint8_t *reference)
         memcpy(&sw, reference+i*4, 4);
         if (sw != batch.reference_candidate[i]) {
             batch.mismatches++;
-            fprintf(stderr, "[SeedlessDS compute] comparison %llu at (%u,%u): software %08x, GPU %08x; using software\n",
+            fprintf(stderr, "[DualSeedDS compute] comparison %llu at (%u,%u): software %08x, GPU %08x; using software\n",
                 (unsigned long long)batch.compared, i%SCREEN_W, i/SCREEN_W, sw, batch.reference_candidate[i]);
             batch.enabled = false;
             return;

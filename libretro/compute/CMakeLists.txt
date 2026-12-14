@@ -22,14 +22,14 @@ foreach(shader IN ITEMS raster edges)
     string(REPLACE "\n" "\\n\"\n\"" SHADER_SOURCE "${SHADER_SOURCE}")
     configure_file(shader.h.in "${shader}_shader.h" @ONLY)
 endforeach()
-foreach(target IN ITEMS recon_fn seedlessds_libretro)
+foreach(target IN ITEMS recon_fn dualseedds_libretro)
     target_compile_definitions(${target} PRIVATE SEEDLESS_GLES_COMPUTE=1)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 endforeach()
-target_sources(seedlessds_libretro PRIVATE commands.c context_linux.c dispatch.c)
-target_include_directories(seedlessds_libretro PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
+target_sources(dualseedds_libretro PRIVATE commands.c context_linux.c dispatch.c)
+target_include_directories(dualseedds_libretro PRIVATE "${CMAKE_CURRENT_BINARY_DIR}"
     "${SEEDLESS_EGL_INCLUDE}" "${SEEDLESS_GLES_INCLUDE}")
-target_link_libraries(seedlessds_libretro PRIVATE "${SEEDLESS_EGL_LIBRARY}")
+target_link_libraries(dualseedds_libretro PRIVATE "${SEEDLESS_EGL_LIBRARY}")
 
 # Board test executables link the same objects as the core and can call the
 # internal scheduler and raster entry points without adding libretro exports.
@@ -44,10 +44,10 @@ function(seedless_compute_test target source)
         endif()
     endforeach()
     target_include_directories(${target} PRIVATE
-        $<TARGET_PROPERTY:seedlessds_libretro,INCLUDE_DIRECTORIES>)
+        $<TARGET_PROPERTY:dualseedds_libretro,INCLUDE_DIRECTORIES>)
     target_compile_definitions(${target} PRIVATE _GNU_SOURCE SEEDLESS_LIBRETRO=1 SEEDLESS_GLES_COMPUTE=1 SEEDLESS_TEST_EGL=1)
     target_compile_options(${target} PRIVATE -fno-strict-aliasing)
-    target_link_libraries(${target} PRIVATE $<TARGET_PROPERTY:seedlessds_libretro,LINK_LIBRARIES>)
+    target_link_libraries(${target} PRIVATE $<TARGET_PROPERTY:dualseedds_libretro,LINK_LIBRARIES>)
     if(SEEDLESS_IPO_ACTIVE)
         set_property(TARGET ${target} PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
     endif()

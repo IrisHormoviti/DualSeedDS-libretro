@@ -160,7 +160,7 @@ static void melonds_log(int level, const char *message)
     /* Some minimal libretro frontends accept the variadic logger signature
      * but print only its format string. Keep a fully formatted stderr trace
      * so HLE/network diagnostics remain readable there too. */
-    fprintf(stderr, "[SeedlessDS %s] %s\n", name, message ? message : "");
+    fprintf(stderr, "[DualSeedDS %s] %s\n", name, message ? message : "");
     fflush(stderr);
     if (melonds_log_cb)
         melonds_log_cb(level, "%s", message);
@@ -584,7 +584,7 @@ void seedless_network_pump(void)
         uint64_t raw_bytes = 0, wire_bytes = 0;
         seedless_direct_lan_get_stats(&raw_bytes, &wire_bytes);
         snprintf(message, sizeof(message),
-            "SeedlessDS: netpacket stats session=%d client=%u wifi=%d transport=%s exp=0x%x tx(q=%llu sent=%llu gated=%llu) tx_q(avg=%lluus max=%lluus) rx(cb=%llu queued=%llu delivered=%llu dropped=%llu malformed=%llu) mp_reply(n=%llu avg=%lluus max=%lluus to=%llu spec=%llu) cli_cmd(n=%llu avg=%lluus max=%lluus) cli_ack(n=%llu avg=%lluus max=%lluus to=%llu) mp_ack(n=%llu total=%lluus max=%lluus to=%llu) wire=%llu/%llu rtt_ewma=%lluus wait_cap=%ums",
+            "DualSeedDS: netpacket stats session=%d client=%u wifi=%d transport=%s exp=0x%x tx(q=%llu sent=%llu gated=%llu) tx_q(avg=%lluus max=%lluus) rx(cb=%llu queued=%llu delivered=%llu dropped=%llu malformed=%llu) mp_reply(n=%llu avg=%lluus max=%lluus to=%llu spec=%llu) cli_cmd(n=%llu avg=%lluus max=%lluus) cli_ack(n=%llu avg=%lluus max=%lluus to=%llu) mp_ack(n=%llu total=%lluus max=%lluus to=%llu) wire=%llu/%llu rtt_ewma=%lluus wait_cap=%ums",
             session, client_id, enabled,
             using_melonds() ? "melonds-lan" :
                 (use_netpacket() ? "libretro" : "direct"),

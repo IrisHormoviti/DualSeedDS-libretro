@@ -354,7 +354,7 @@ static void send_player_info(uint8_t id)
     melon_player_t player;
     memset(&player, 0, sizeof(player));
     player.id = id;
-    memcpy(player.name, "SeedlessDS", sizeof("SeedlessDS"));
+    memcpy(player.name, "DualSeedDS", sizeof("DualSeedDS"));
     player.status = 3; /* Player_Connecting */
     write_u32le(cmd, 2u); /* Cmd_PlayerInfo */
     write_u32le(cmd + 1, MELONDS_LAN_MAGIC);

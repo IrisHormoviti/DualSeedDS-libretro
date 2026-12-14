@@ -77,7 +77,7 @@ bool compute_context_open(void)
     if (platform && getenv("SEEDLESS_TEST_SURFACELESS")) {
         device.display = platform(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
         if (open_display()) {
-            fprintf(stderr, "[SeedlessDS compute] standalone surfaceless EGL test\n");
+            fprintf(stderr, "[DualSeedDS compute] standalone surfaceless EGL test\n");
             return true;
         }
         goto fail;
@@ -98,7 +98,7 @@ bool compute_context_open(void)
         if (device.gbm)
             device.display = platform(EGL_PLATFORM_GBM_KHR, device.gbm, NULL);
         if (open_display()) {
-            fprintf(stderr, "[SeedlessDS compute] EGL on %s\n", nodes.gl_pathv[i]);
+            fprintf(stderr, "[DualSeedDS compute] EGL on %s\n", nodes.gl_pathv[i]);
             globfree(&nodes);
             return true;
         }
@@ -106,7 +106,7 @@ bool compute_context_open(void)
     }
     globfree(&nodes);
 fail:
-    fprintf(stderr, "[SeedlessDS compute] could not open a GBM render node and surfaceless EGL context\n");
+    fprintf(stderr, "[DualSeedDS compute] could not open a GBM render node and surfaceless EGL context\n");
     compute_context_close();
     return false;
 }

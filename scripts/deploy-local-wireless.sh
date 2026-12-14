@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Deploy SeedlessDS to ClamOS and Android RetroArch, then launch the same ROM on
+Deploy DualSeedDS to ClamOS and Android RetroArch, then launch the same ROM on
 both. Local wireless uses the direct LAN transport, without RetroArch netplay.
 
 Environment overrides:
@@ -52,14 +52,14 @@ ANDROID_FIRMWARE=${ANDROID_FIRMWARE:-/storage/emulated/0/RetroArch/system/nds_fi
 CLAMOS_SYSTEM_DIR=${CLAMOS_SYSTEM_DIR:-/home/.config/clam-libretro/system}
 ANDROID_ROM=${ANDROID_ROM:-"/storage/emulated/0/roms/nds/Mario Kart DS (USA) (En,Fr,De,Es,It).nds"}
 CLAMOS_ROM=${CLAMOS_ROM:-"/home/Mario Kart DS (USA) (En,Fr,De,Es,It).nds"}
-REMOTE_CORE=/home/.scratch/seedlessds_libretro.so
-REMOTE_FRONTEND=/home/.scratch/clam-libretro-seedlessds
+REMOTE_CORE=/home/.scratch/dualseedds_libretro.so
+REMOTE_FRONTEND=/home/.scratch/clam-libretro-dualseedds
 REMOTE_CORE_STAGE=${REMOTE_CORE}.new
 REMOTE_FRONTEND_STAGE=${REMOTE_FRONTEND}.new
 REMOTE_FIRMWARE_STAGE=/home/.scratch/nds_firmware_modified.bin.new
-ANDROID_CORE=/storage/emulated/0/Download/seedlessds_libretro.so
-ANDROID_CORE_PRIVATE="/data/user/0/$ANDROID_PACKAGE/files/seedlessds-local-wireless.so"
-ANDROID_CORE_PRIVATE_REL=files/seedlessds-local-wireless.so
+ANDROID_CORE=/storage/emulated/0/Download/dualseedds_libretro.so
+ANDROID_CORE_PRIVATE="/data/user/0/$ANDROID_PACKAGE/files/dualseedds-local-wireless.so"
+ANDROID_CORE_PRIVATE_REL=files/dualseedds-local-wireless.so
 ANDROID_FIRMWARE_LOCAL="$ANDROID_BUILD_DIR/nds_firmware_from_tablet.bin"
 
 for tool in cmake make adb ssh sshpass scp sha256sum file timeout; do
@@ -121,7 +121,7 @@ fi
 case "$CLAMOS_BUILD_CORE" in
     build)
         echo "Building the ClamOS AArch64 core..."
-        cmake --build "$CLAMOS_BUILD_DIR" --target seedlessds_libretro -j"$(nproc)"
+        cmake --build "$CLAMOS_BUILD_DIR" --target dualseedds_libretro -j"$(nproc)"
         ;;
     skip) echo "Using the existing ClamOS AArch64 core artifact." ;;
     *) echo "CLAMOS_BUILD_CORE must be build or skip" >&2; exit 1 ;;
@@ -129,7 +129,7 @@ esac
 case "$ANDROID_BUILD_CORE" in
     build)
         echo "Building the Android AArch64 core..."
-        cmake --build "$ANDROID_BUILD_DIR" --target seedlessds_libretro -j"$(nproc)"
+        cmake --build "$ANDROID_BUILD_DIR" --target dualseedds_libretro -j"$(nproc)"
         ;;
     skip)
         echo "Using the existing Android AArch64 core artifact."
@@ -158,8 +158,8 @@ else
     echo "Using the current ClamOS libretro frontend build."
 fi
 
-CLAMOS_CORE="$CLAMOS_BUILD_DIR/seedlessds_libretro.so"
-ANDROID_CORE_LOCAL="$ANDROID_BUILD_DIR/seedlessds_libretro.so"
+CLAMOS_CORE="$CLAMOS_BUILD_DIR/dualseedds_libretro.so"
+ANDROID_CORE_LOCAL="$ANDROID_BUILD_DIR/dualseedds_libretro.so"
 [[ -f "$CLAMOS_FRONTEND" ]] || { echo "clam-libretro output missing: $CLAMOS_FRONTEND" >&2; exit 1; }
 [[ -f "$CLAMOS_CORE" && -f "$ANDROID_CORE_LOCAL" ]] || { echo "Core build output missing" >&2; exit 1; }
 file "$CLAMOS_CORE" "$ANDROID_CORE_LOCAL"
@@ -201,11 +201,11 @@ fi
 echo "Copying the Android core directly into RetroArch's private files directory..."
 printf -v ANDROID_CORE_PRIVATE_Q '%q' "$ANDROID_CORE_PRIVATE"
 printf -v ANDROID_CORE_Q '%q' "$ANDROID_CORE"
-printf -v ANDROID_INFO_Q '%q' "/storage/emulated/0/Download/seedlessds_libretro.info"
+printf -v ANDROID_INFO_Q '%q' "/storage/emulated/0/Download/dualseedds_libretro.info"
 cat "$ANDROID_CORE_LOCAL" | "${ADB[@]}" shell -T "cat > $ANDROID_CORE_Q"
 "${ADB[@]}" shell "chmod 644 $ANDROID_CORE_Q"
-if [[ -f "$ROOT/seedlessds_libretro.info" ]]; then
-    cat "$ROOT/seedlessds_libretro.info" | "${ADB[@]}" shell -T \
+if [[ -f "$ROOT/dualseedds_libretro.info" ]]; then
+    cat "$ROOT/dualseedds_libretro.info" | "${ADB[@]}" shell -T \
         "cat > $ANDROID_INFO_Q"
     "${ADB[@]}" shell "chmod 644 $ANDROID_INFO_Q"
 fi
@@ -215,12 +215,12 @@ cat "$ANDROID_CORE_LOCAL" | "${ADB[@]}" shell -T \
     "run-as $ANDROID_PACKAGE sh -c 'cat > $ANDROID_CORE_PRIVATE_REL'"
 "${ADB[@]}" shell "run-as $ANDROID_PACKAGE chmod 755 $ANDROID_CORE_PRIVATE_REL"
 cat "$ANDROID_CORE_LOCAL" | "${ADB[@]}" shell -T \
-    "run-as $ANDROID_PACKAGE sh -c 'cat > cores/seedlessds_libretro.so'"
-"${ADB[@]}" shell "run-as $ANDROID_PACKAGE chmod 755 cores/seedlessds_libretro.so"
+    "run-as $ANDROID_PACKAGE sh -c 'cat > cores/dualseedds_libretro.so'"
+"${ADB[@]}" shell "run-as $ANDROID_PACKAGE chmod 755 cores/dualseedds_libretro.so"
 ANDROID_CORE_HASH=$(sha256sum "$ANDROID_CORE_LOCAL" | awk '{print $1}')
 ANDROID_DOWNLOAD_HASH=$("${ADB[@]}" shell "sha256sum $ANDROID_CORE_Q" | awk '{print $1}')
 ANDROID_PRIVATE_HASH=$("${ADB[@]}" shell "run-as $ANDROID_PACKAGE sha256sum $ANDROID_CORE_PRIVATE_Q" | awk '{print $1}')
-ANDROID_INSTALLED_HASH=$("${ADB[@]}" shell "run-as $ANDROID_PACKAGE sha256sum cores/seedlessds_libretro.so" | awk '{print $1}')
+ANDROID_INSTALLED_HASH=$("${ADB[@]}" shell "run-as $ANDROID_PACKAGE sha256sum cores/dualseedds_libretro.so" | awk '{print $1}')
 [[ "$ANDROID_CORE_HASH" == "$ANDROID_DOWNLOAD_HASH" ]] || {
     echo "Android Downloads core hash mismatch" >&2
     exit 1
@@ -250,7 +250,7 @@ CLAMOS_MOUNTED_HASHES=$("${SSH[@]}" "$REMOTE" "
   pkill -x clam-libretro || true
   pkill -x clam-guest || true
   sleep 1
-  umount /home/.local/lib/libretro/seedlessds_libretro.so 2>/dev/null || true
+  umount /home/.local/lib/libretro/dualseedds_libretro.so 2>/dev/null || true
   umount /usr/bin/clam-libretro 2>/dev/null || true
   mv -f '$REMOTE_CORE_STAGE' '$REMOTE_CORE'
   mv -f '$REMOTE_FRONTEND_STAGE' '$REMOTE_FRONTEND'
@@ -258,8 +258,8 @@ CLAMOS_MOUNTED_HASHES=$("${SSH[@]}" "$REMOTE" "
   # Bind mounts to files fail when the destination disappeared during a
   # frontend restart or update. Recreate both mount targets explicitly.
   mkdir -p /home/.local/lib/libretro
-  [ -e /home/.local/lib/libretro/seedlessds_libretro.so ] || \
-    touch /home/.local/lib/libretro/seedlessds_libretro.so
+  [ -e /home/.local/lib/libretro/dualseedds_libretro.so ] || \
+    touch /home/.local/lib/libretro/dualseedds_libretro.so
   if [ ! -f '$CLAMOS_SYSTEM_DIR/User/system/nds_firmware_modified.bin.before-tablet-calibration' ]; then
     cp '$CLAMOS_SYSTEM_DIR/User/system/nds_firmware_modified.bin' \
       '$CLAMOS_SYSTEM_DIR/User/system/nds_firmware_modified.bin.before-tablet-calibration' 2>/dev/null || true
@@ -267,11 +267,11 @@ CLAMOS_MOUNTED_HASHES=$("${SSH[@]}" "$REMOTE" "
   mv -f '$REMOTE_FIRMWARE_STAGE' '$CLAMOS_SYSTEM_DIR/User/system/nds_firmware_modified.bin'
   chmod 755 '$REMOTE_CORE' '$REMOTE_FRONTEND'
   chmod 644 '$CLAMOS_SYSTEM_DIR/User/system/nds_firmware_modified.bin'
-  mount --bind '$REMOTE_CORE' /home/.local/lib/libretro/seedlessds_libretro.so
+  mount --bind '$REMOTE_CORE' /home/.local/lib/libretro/dualseedds_libretro.so
   mount --bind '$REMOTE_FRONTEND' /usr/bin/clam-libretro
   test -x /usr/bin/clam-libretro
-  test -x /home/.local/lib/libretro/seedlessds_libretro.so
-  sha256sum /home/.local/lib/libretro/seedlessds_libretro.so /usr/bin/clam-libretro
+  test -x /home/.local/lib/libretro/dualseedds_libretro.so
+  sha256sum /home/.local/lib/libretro/dualseedds_libretro.so /usr/bin/clam-libretro
   sha256sum '$CLAMOS_SYSTEM_DIR/User/system/nds_firmware_modified.bin'
   nohup env CLAM_LIBRETRO_DEBUG=1 \\
     XDG_RUNTIME_DIR=/run/clam WAYLAND_DISPLAY=wayland-1 \\
@@ -281,15 +281,15 @@ CLAMOS_MOUNTED_HASHES=$("${SSH[@]}" "$REMOTE" "
     CLAM_DRM_DEVICE=/dev/dri/card0 \\
     SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x1209/0x0001 \\
     SDL_GAMECONTROLLERCONFIG_FILE=/etc/clam/gamecontrollerdb.txt \\
-    /usr/bin/clam-guest /usr/bin/clam-libretro --core seedlessds $REMOTE_ROM_Q \\
-    >/tmp/seedlessds-local-wireless.log 2>&1 </dev/null &
+    /usr/bin/clam-guest /usr/bin/clam-libretro --core dualseedds $REMOTE_ROM_Q \\
+    >/tmp/dualseedds-local-wireless.log 2>&1 </dev/null &
 "
 )
 grep -Fq "$LOCAL_CORE_HASH" <<<"$CLAMOS_MOUNTED_HASHES" || { echo "ClamOS core bind mount hash mismatch" >&2; exit 1; }
 grep -Fq "$LOCAL_FRONT_HASH" <<<"$CLAMOS_MOUNTED_HASHES" || { echo "ClamOS frontend bind mount hash mismatch" >&2; exit 1; }
 printf '%s\n' "$CLAMOS_MOUNTED_HASHES"
 
-echo "Both devices are running the freshly built SeedlessDS core over direct LAN."
+echo "Both devices are running the freshly built DualSeedDS core over direct LAN."
 echo "Start a local wireless room on one device and join it from the other."
 echo "ClamOS core SHA-256: $LOCAL_CORE_HASH"
 echo "Android core SHA-256: $(sha256sum "$ANDROID_CORE_LOCAL" | awk '{print $1}')"
