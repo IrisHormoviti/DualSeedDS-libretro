@@ -63,7 +63,7 @@ static uint64_t jit_native_hash_u64(uint64_t hash, uint64_t value);
 /* Bound speculative branch-target compiles during each emulated frame. */
 #define JIT_EAGER_TARGETS_PER_FRAME 64u
 #define JIT_NATIVE_CACHE_MAGIC 0x4e4a5344u
-#define JIT_NATIVE_CACHE_VERSION 2u
+#define JIT_NATIVE_CACHE_VERSION 3u
 #ifndef SEEDLESS_JIT_NATIVE_CACHE_ABI
 #define SEEDLESS_JIT_NATIVE_CACHE_ABI UINT64_C(0)
 #endif
@@ -226,6 +226,174 @@ static uint8_t jit_warm_cache_referenced[JIT_WARM_CACHE_MAX_ENTRIES];
 static uint32_t jit_warm_cache_clock;
 static uint32_t jit_eager_targets_left = UINT32_MAX;
 
+/* Branches deferred by the eager-target budget still need a direct link once
+ * their target is compiled. Keep the branch instruction address here instead
+ * of giving up and leaving it on the block-cache dispatcher forever. */
+#define JIT_DEFERRED_LINKS 4096u
+typedef struct jit_deferred_link {
+    jit_arena_t *arena;
+    uint8_t *branch;
+    uint32_t target_pc;
+    uint32_t source_pc;
+} jit_deferred_link_t;
+
+static jit_deferred_link_t jit_deferred_links[JIT_DEFERRED_LINKS];
+static uint32_t jit_deferred_link_count;
+
+#define JIT_MAIN_RAM_PAGES 64u
+#define JIT_REDIRECT_STUBS 4096u
+#define JIT_REDIRECT_STUB_WORDS 4u
+#define JIT_REDIRECT_STUB_BYTES \
+    (JIT_REDIRECT_STUBS * JIT_REDIRECT_STUB_WORDS * 4u)
+#define JIT_REDIRECT_RANGES 256u
+
+_Static_assert(JIT_REDIRECT_STUB_BYTES < JIT_CODE_OTHER_SIZE,
+               "redirect trampolines must fit in the other-code region");
+
+static inline uint32_t jit_main_ram_page(uint32_t address)
+{
+    return (address >> 16) & (JIT_MAIN_RAM_PAGES - 1u);
+}
+
+static inline uint32_t *jit_redirect_stub_memory(jit_arena_t *arena)
+{
+    /* Reserved at the start of the other-code region. Its first words are
+     * never handed out as normal JIT code. */
+    return (uint32_t *)(void *)arena->code_other;
+}
+
+/* A direct branch can land on a block whose guest page was overwritten. Give
+ * that block entry a one-instruction jump to a small trampoline which reloads
+ * the guest PC and goes through the block-cache dispatcher. This keeps direct
+ * links safe without disabling them for pages that happen to be rewritten. */
+static int jit_redirect_retire_block(jit_arena_t *arena, uint32_t block_offset,
+                                     uint32_t guest_pc,
+                                     jit_code_range_t *ranges,
+                                     size_t *range_count)
+{
+    if (block_offset == 0)
+        return 0;
+    uint8_t *entry = (uint8_t *)arena + block_offset;
+    uintptr_t entry_addr = (uintptr_t)entry;
+    uintptr_t code_start = (uintptr_t)arena->code_main_ram;
+    if (entry_addr < code_start ||
+        entry_addr >= code_start + sizeof arena->code_main_ram)
+        return 0;
+    if (arena->redirect_stub_count >= JIT_REDIRECT_STUBS)
+        return -1;
+    if (*range_count + 2u > JIT_REDIRECT_RANGES) {
+        flush_code_ranges(ranges, *range_count);
+        *range_count = 0;
+    }
+
+    uint32_t *stub = jit_redirect_stub_memory(arena) +
+                     (size_t)arena->redirect_stub_count * JIT_REDIRECT_STUB_WORDS;
+    uintptr_t stub_addr = (uintptr_t)stub;
+    int64_t delta = (int64_t)(uintptr_t)jit_dispatch_block_cache -
+                    (int64_t)(stub_addr + 4);
+    int64_t branch_delta = (int64_t)stub_addr - (int64_t)entry_addr;
+    if (delta < -((int64_t)1 << 27) || delta >= ((int64_t)1 << 27) ||
+        branch_delta < -((int64_t)1 << 27) ||
+        branch_delta >= ((int64_t)1 << 27))
+        return -1;
+
+    arena->redirect_stub_count++;
+
+    /* ldr w0, [pc, #8] ; b jit_dispatch_block_cache ; .word guest_pc */
+    wr32(stub, 0x18000040u);
+    int64_t rounded = delta < 0 ? delta + 3 : delta;
+    wr32(stub + 1, 0x14000000u | (((uint32_t)(rounded >> 2)) & 0x03ffffffu));
+    wr32(stub + 2, guest_pc);
+    wr32(stub + 3, 0);
+
+    int64_t branch_rounded = branch_delta < 0 ? branch_delta + 3 : branch_delta;
+    wr32(entry, 0x14000000u |
+                 (((uint32_t)(branch_rounded >> 2)) & 0x03ffffffu));
+
+    ranges[(*range_count)++] = (jit_code_range_t){entry, entry + 4};
+    ranges[(*range_count)++] = (jit_code_range_t){(uint8_t *)stub,
+                                                   (uint8_t *)(stub + 4)};
+    return 0;
+}
+
+void jit_deferred_link_add(void *arena_v, uint8_t *branch, uint32_t target_pc,
+                           uint32_t source_pc)
+{
+    if (jit_deferred_link_count >= JIT_DEFERRED_LINKS)
+        return;
+    jit_deferred_link_t *entry = &jit_deferred_links[jit_deferred_link_count++];
+    entry->arena = (jit_arena_t *)arena_v;
+    entry->branch = branch;
+    entry->target_pc = target_pc;
+    entry->source_pc = source_pc;
+}
+
+static void jit_deferred_link_clear(jit_arena_t *arena)
+{
+    for (uint32_t i = 0; i < jit_deferred_link_count;) {
+        if (jit_deferred_links[i].arena == arena)
+            jit_deferred_links[i] = jit_deferred_links[--jit_deferred_link_count];
+        else
+            i++;
+    }
+}
+
+static int jit_deferred_source_affected(uint32_t pc, uint32_t page,
+                                        uint32_t previous_page)
+{
+    if (jit_main_ram_bank(pc) < 0)
+        return 0;
+    uint32_t source_page = jit_main_ram_page(pc);
+    if (source_page == page)
+        return 1;
+    return source_page == previous_page && (pc & 0xffffu) >= 0xe000u;
+}
+
+static void jit_deferred_link_prune(void *ctx_v, uint32_t page,
+                                    uint32_t previous_page)
+{
+    jit_arena_t *arena = CPU(ctx_v)->jit_arena;
+    for (uint32_t i = 0; i < jit_deferred_link_count;) {
+        const jit_deferred_link_t *entry = &jit_deferred_links[i];
+        if (entry->arena == arena &&
+            jit_deferred_source_affected(entry->source_pc, page, previous_page))
+            jit_deferred_links[i] = jit_deferred_links[--jit_deferred_link_count];
+        else
+            i++;
+    }
+}
+
+static void jit_deferred_link_apply(void *ctx_v, uint32_t pc,
+                                    uint8_t *target_code)
+{
+    jit_arena_t *arena = CPU(ctx_v)->jit_arena;
+    jit_code_range_t ranges[32];
+    size_t range_count = 0;
+
+    for (uint32_t i = 0; i < jit_deferred_link_count;) {
+        jit_deferred_link_t *entry = &jit_deferred_links[i];
+        if (entry->arena != arena || entry->target_pc != pc) {
+            i++;
+            continue;
+        }
+        uint8_t *branch = entry->branch;
+        int64_t delta = (int64_t)(uintptr_t)target_code -
+                        (int64_t)(uintptr_t)branch;
+        int64_t rounded = delta < 0 ? delta + 3 : delta;
+        uint32_t imm = ((uint32_t)(rounded >> 2)) & 0x03ffffffu;
+        wr32(branch, 0x14000000u | imm);
+        if (range_count == sizeof ranges / sizeof ranges[0]) {
+            flush_code_ranges(ranges, range_count);
+            range_count = 0;
+        }
+        ranges[range_count++] = (jit_code_range_t){branch, branch + 4};
+        jit_deferred_links[i] = jit_deferred_links[--jit_deferred_link_count];
+    }
+
+    if (range_count)
+        flush_code_ranges(ranges, range_count);
+}
+
 static uint32_t jit_warm_cache_hash(uint32_t pc, uint32_t cpu)
 {
     uint32_t h = ((pc >> 1) * 2654435761u) ^ (cpu * 0x9e3779b9u);
@@ -313,6 +481,7 @@ static uint8_t jit_warm_profile_preloading;
 void jit_warm_cache_clear(void)
 {
     jit_eager_targets_left = UINT32_MAX;
+    jit_deferred_link_count = 0;
     jit_warm_cache_enabled = 0;
     jit_warm_cache_count = 0;
     jit_warm_cache_preload_count = 0;
@@ -1012,6 +1181,7 @@ static int jit_native_cache_try_restore(nds_t *nds)
 
     jit_arena_t *live = &nds->jit_arena;
     memcpy(live, saved, sizeof(*live));
+    jit_deferred_link_clear(live);
     uint8_t *base = (uint8_t *)live;
     for (uint32_t i = 0; i < JIT_REGIONS; i++) {
         live->region[i].code = base + (uintptr_t)live->region[i].code;
@@ -2129,6 +2299,8 @@ void *jit_cache_lookup_or_compile(void *ctx, uint32_t dir)
     }
 
     jit_link_pending_branches(ctx);
+    if (updated)
+        jit_deferred_link_apply(ctx, dir, updated);
 
     jit_code_range_t emitted[JIT_REGIONS * 2];
     size_t emitted_count = 0;
@@ -2383,6 +2555,8 @@ void *jit_block_lookup(void *param_1, uint32_t param_2, int *deferred)
             }
         }
     }
+    if (updated)
+        jit_deferred_link_apply(ctx, key, (uint8_t *)(uintptr_t)updated);
     return (void *)(uintptr_t)updated;
 }
 
@@ -2495,23 +2669,43 @@ void jit_cache_flush_arm9_store(uint8_t *ctx, uint32_t address)
         return;
     }
 
-    jit_cache_clear_dispatch(cpu);
-    size_t half = JIT_MAIN_RAM_HASH_ENTRIES / 2;
     uint32_t page = (address & ram_mask) >> 16;
     uint32_t previous_page = (page + 63u) & 63u;
     if (jit_main_ram_bank(0x02000000u + (previous_page << 16)) != bank)
         previous_page = page;
+
+    jit_deferred_link_prune(ctx, page, previous_page);
+    jit_cache_clear_dispatch(cpu);
+    size_t half = JIT_MAIN_RAM_HASH_ENTRIES / 2;
     uintptr_t arena_base = (uintptr_t)arena;
+    jit_code_range_t retired[256];
+    size_t retired_count = 0;
+    int need_full = 0;
 
     /* A generated ARM block is bounded to less than 8 KiB of guest code.
      * Invalidate blocks starting in the modified 64 KiB page and the final
-     * 8 KiB before it, which covers blocks that cross the page boundary. */
+     * 8 KiB before it, which covers blocks that cross the page boundary.
+     * Before dropping a block, point its entry at a dispatcher trampoline so
+     * any direct branch that still targets the old code lands somewhere that
+     * reloads the guest PC and recompiles it. */
     for (size_t i = 0; i < half; i++) {
         jit_hash_entry_t *entry = &arena->main_ram_blocks[bank * half + i];
-        if (jit_main_ram_pc_affected(entry->pc, page, previous_page))
+        if (jit_main_ram_pc_affected(entry->pc, page, previous_page)) {
+            if (jit_redirect_retire_block(arena, entry->offset, entry->pc,
+                                          retired, &retired_count) < 0) {
+                need_full = 1;
+                break;
+            }
             entry->pc = 0;
-        if (jit_main_ram_pc_affected(entry->pc_2, page, previous_page))
+        }
+        if (jit_main_ram_pc_affected(entry->pc_2, page, previous_page)) {
+            if (jit_redirect_retire_block(arena, entry->offset_2, entry->pc_2,
+                                          retired, &retired_count) < 0) {
+                need_full = 1;
+                break;
+            }
             entry->pc_2 = 0;
+        }
 
         if (entry->offset_2 != 0) {
             uint32_t *link = (uint32_t *)(arena_base + entry->offset_2 - 4u);
@@ -2520,14 +2714,35 @@ void jit_cache_flush_arm9_store(uint8_t *ctx, uint32_t address)
                 uint8_t *candidate = (uint8_t *)arena_base + node;
                 uint32_t next = rd32(candidate);
                 if (jit_main_ram_pc_affected(rd32(candidate + 4), page,
-                                             previous_page))
+                                             previous_page)) {
+                    if (jit_redirect_retire_block(arena, rd32(candidate + 8),
+                                                  rd32(candidate + 4),
+                                                  retired, &retired_count) < 0) {
+                        need_full = 1;
+                        break;
+                    }
                     wr32(link, next);
-                else
+                } else {
                     link = (uint32_t *)candidate;
+                }
                 node = next;
             }
+            if (need_full)
+                break;
+        }
+
+        if (retired_count + 4u > sizeof retired / sizeof retired[0]) {
+            flush_code_ranges(retired, retired_count);
+            retired_count = 0;
         }
     }
+
+    if (need_full) {
+        (void)jit_cache_flush(ctx, address);
+        return;
+    }
+    if (retired_count)
+        flush_code_ranges(retired, retired_count);
 
     uint32_t mask = bus->main_ram_page_bits[page];
     bus->main_ram_page_bits[page] = 0;
@@ -2552,6 +2767,8 @@ int32_t jit_cache_flush(uint8_t *ctx, uint32_t arg) {
     uint32_t f = arg;
 
     jit_cache_clear_dispatch(CPU(ctx));
+    jit_deferred_link_clear(CPU(ctx)->jit_arena);
+    CPU(ctx)->jit_arena->redirect_stub_count = 0;
 
     int short_form = 0;
     if (((f >> 24) & 0xffu) == 2) short_form = 1;
@@ -2743,7 +2960,7 @@ void *jit_arena_regions_pair0(unsigned char *base) {
 
 void jit_arena_regions_pair2(unsigned char *ctx) {
     jit_arena_t *ar = (jit_arena_t *)ctx;
-    unsigned char *a = ar->code_other;
+    unsigned char *a = ar->code_other + JIT_REDIRECT_STUB_BYTES;
     unsigned char *b = ar->code_other + sizeof ar->code_other;
     memcpy(&ar->region[JIT_REGION_OTHER].code, &a, 8);
     memcpy(&ar->region[JIT_REGION_OTHER].table, &b, 8);
@@ -2783,11 +3000,14 @@ void jit_arena_protect_rwx(unsigned char *base) {
 void jit_arena_regions_init(unsigned char *arena) {
     jit_arena_t *ar = (jit_arena_t *)arena;
     ar->main_ram_cross_bank_code = 0;
+    ar->redirect_stub_count = 0;
+    jit_deferred_link_clear(ar);
     ar->region[JIT_REGION_MAIN_RAM].code = ar->code_main_ram;
     ar->region[JIT_REGION_MAIN_RAM].table = ar->code_main_ram + sizeof ar->code_main_ram;
     ar->region[JIT_REGION_ITCM].code = ar->code_itcm;
     ar->region[JIT_REGION_ITCM].table = ar->code_itcm + sizeof ar->code_itcm;
-    ar->region[JIT_REGION_OTHER].code = ar->code_other;
+    ar->region[JIT_REGION_OTHER].code =
+        ar->code_other + JIT_REDIRECT_STUB_BYTES;
     ar->region[JIT_REGION_OTHER].table = ar->code_other + sizeof ar->code_other;
 }
 #undef STRIDE

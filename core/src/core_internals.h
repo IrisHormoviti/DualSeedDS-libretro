@@ -155,6 +155,8 @@ void * jit_arena_regions_pair0(unsigned char *base);
 void * jit_arena_regions_pair1(unsigned char *base);
 void jit_arena_regions_pair2(unsigned char *ctx);
 void *jit_block_lookup(void *ctx, uint32_t pc, int *deferred);
+void jit_deferred_link_add(void *arena, uint8_t *branch, uint32_t target_pc,
+                           uint32_t source_pc);
 void jit_cache_begin_frame(void);
 void * jit_cache_lookup_or_compile(void *ctx, uint32_t dir);
 void jit_warm_cache_clear(void);

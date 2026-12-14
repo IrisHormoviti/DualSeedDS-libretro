@@ -72,8 +72,13 @@ typedef struct jit_arena {
     uint8_t *record_cursor;
     uint64_t unmapped_2[2];
     uint8_t main_ram_cross_bank_code;
-    uint8_t unmapped_3[JIT_ARENA_SIZE - 0x14fa159u];
+    /* Number of redirect trampolines used in the unused tail below. */
+    uint32_t redirect_stub_count;
+    uint8_t unmapped_3[JIT_ARENA_SIZE - 0x14fa160u];
 } jit_arena_t;
+
+_Static_assert(sizeof(jit_arena_t) == JIT_ARENA_SIZE,
+               "jit_arena_t layout must keep the native cache ABI");
 
 static inline int jit_main_ram_bank(uint32_t address)
 {
@@ -112,6 +117,11 @@ typedef struct jit_instruction_record {
     uint8_t writes_pc;
     uint8_t unmapped_0[3];
 } jit_instruction_record_t;
+
+/* Link flags shared by the analyzer and emitter. */
+#define JIT_LINK_FLAG_THUMB    1u
+#define JIT_LINK_FLAG_DISPATCH 4u
+#define JIT_LINK_FLAG_DEFERRED 8u
 
 typedef struct jit_link_record {
     uint8_t *target_code;

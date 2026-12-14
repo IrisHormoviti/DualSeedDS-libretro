@@ -1247,56 +1247,52 @@ L37730:
                     rd->emit_flags = (uint8_t)(rd->emit_flags | 2);
                 } else {
                     jit_instruction_record_t *r = &x22p[irec];
-                    if (jit_main_ram_bank(dst) >= 0) {
-                        /* Main RAM can be rewritten while the game runs.
-                         * Keep cross-block RAM branches behind the block
-                         * cache so a later code-write invalidation can retain
-                         * unrelated pages safely. */
-                        x20p->flags |= 4;
+                    uint32_t n1 = d.arena->block_pc_count;
+                    uint64_t k;
+                    int found = 0;
+                    if (n1 != 0) {
+                        for (k = 0; k < n1; k++) {
+                            if (d.arena->block_pc[k] == dst) { found = 1; break; }
+                        }
+                    }
+                    if (found) {
+                        /* The target is part of this compile batch. Patch the
+                         * branch when that block is emitted instead of making
+                         * it use the dispatcher forever. */
+                        uint32_t c = d.arena->pending_branch_count;
+                        jit_pending_branch_t *e = &d.arena->pending_branch[c];
+                        e->target_pc = dst;
+                        d.arena->pending_branch_count = c + 1;
+                        x20p->patch_slot = &e->instruction;
+                        x20p->target_code = (uint8_t *)0;
                         r->live_registers = 0x7fff;
                         r->live_flags = 0xf;
                     } else {
-                        uint32_t n1 = d.arena->block_pc_count;
-                        uint64_t k;
-                        int found = 0;
-                        if (n1 != 0) {
-                            for (k = 0; k < n1; k++) {
-                                if (d.arena->block_pc[k] == dst) { found = 1; break; }
-                            }
-                        }
-                        if (found) {
-                            /* A target still being compiled cannot be linked yet.
-                             * Let the block-cache dispatcher resolve it when the
-                             * guest takes the branch instead of recursively
-                             * compiling the whole reachable graph here. */
-                            x20p->flags |= 4;
+                        int deferred = 0;
+                        void *blk = jit_block_lookup(ctx, dst, &deferred);
+                        if (blk != (void *)0) {
+                            uint32_t off = rd32((unsigned char *)blk - 4);
+                            const jit_block_header_t *hdr = (const jit_block_header_t *)(x25p + off);
+                            uint32_t m;
+                            x20p->patch_slot = (uint8_t **)0;
+                            m = (hdr->live_registers & 0x7fffu) | r->live_registers;
+                            r->live_registers = (uint16_t)m;
+                            r->live_flags = (uint8_t)(r->live_flags | (uint8_t)hdr->live_flags);
+                            x20p->target_code = (uint8_t *)blk;
+                        } else if (deferred) {
+                            /* The eager-target budget postponed this compile.
+                             * Use the dispatcher for now, but remember the
+                             * branch so it can be linked directly as soon as
+                             * the target block is compiled. */
+                            x20p->flags |= JIT_LINK_FLAG_DISPATCH | JIT_LINK_FLAG_DEFERRED;
                             r->live_registers = 0x7fff;
                             r->live_flags = 0xf;
                         } else {
-                            int deferred = 0;
-                            void *blk = jit_block_lookup(ctx, dst, &deferred);
-                            if (blk != (void *)0) {
-                                uint32_t off = rd32((unsigned char *)blk - 4);
-                                const jit_block_header_t *hdr = (const jit_block_header_t *)(x25p + off);
-                                uint32_t m;
-                                x20p->patch_slot = (uint8_t **)0;
-                                m = (hdr->live_registers & 0x7fffu) | r->live_registers;
-                                r->live_registers = (uint16_t)m;
-                                r->live_flags = (uint8_t)(r->live_flags | (uint8_t)hdr->live_flags);
-                                x20p->target_code = (uint8_t *)blk;
-                            } else if (deferred) {
-                                /* Dispatch the target if the guest takes this
-                                 * branch. The target's live state is unknown. */
-                                x20p->flags |= 4;
-                                r->live_registers = 0x7fff;
-                                r->live_flags = 0xf;
-                            } else {
-                                /* A missing target must not trigger a second
-                                 * unbounded compile attempt after emit. */
-                                x20p->flags |= 4;
-                                r->live_registers = 0x7fff;
-                                r->live_flags = 0xf;
-                            }
+                            /* A compile that failed must not trigger a second
+                             * unbounded compile attempt after emit. */
+                            x20p->flags |= JIT_LINK_FLAG_DISPATCH;
+                            r->live_registers = 0x7fff;
+                            r->live_flags = 0xf;
                         }
                     }
                 }

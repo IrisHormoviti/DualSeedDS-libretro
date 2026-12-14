@@ -603,6 +603,9 @@ void jit_emit_link_queue_entry(jit_emitter_t *ctx) {
     }
 
     entry->branch_code = cp;
+    if (flags & JIT_LINK_FLAG_DEFERRED)
+        jit_deferred_link_add(ctx->arena, cp, entry->target_pc,
+                              entry->source_pc);
     ctx->link = entry + 1;
 }
 
