@@ -846,7 +846,7 @@ void io7_write32(uint8_t *ctx, uint32_t dir, uint32_t val) {
     }
 
 window:
-    wr32((uint8_t *)busw->io_mirror + (dir & 0x7fffu), val);
+    wr32((uint8_t *)&busw->io_mirror[1] + (dir & 0x7fffu), val);
     return;
 
 backup:

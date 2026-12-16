@@ -5,6 +5,30 @@
 #include "cpu/arm.h"
 #include "core/nds_state.h"
 
+/*
+ * Keep the IPC FIFO status bits in both CPUs' IPC_FIFO_CNT registers in sync
+ * with the software FIFO state.  On hardware these bits are read-only status
+ * outputs: SEND_EMPTY/FULL in the sender register and RECV_EMPTY/FULL in the
+ * receiver register.
+ */
+static void ipc_fifo_update_status(ipc_fifo_t *fifo, int empty, int full)
+{
+    io_mirror_t *recv = fifo->mirror;
+    io_mirror_t *send = fifo->other->mirror;
+
+    uint16_t recv_cnt = recv->ipc.ipcfifocnt;
+    recv_cnt = (uint16_t)((recv_cnt & ~(0x100u | 0x200u))
+                          | (empty ? 0x100u : 0u)
+                          | (full ? 0x200u : 0u));
+    recv->ipc.ipcfifocnt = recv_cnt;
+
+    uint16_t send_cnt = send->ipc.ipcfifocnt;
+    send_cnt = (uint16_t)((send_cnt & ~(0x001u | 0x002u))
+                          | (empty ? 0x001u : 0u)
+                          | (full ? 0x002u : 0u));
+    send->ipc.ipcfifocnt = send_cnt;
+}
+
 void ipc_fifo_init(ipc_fifo_t *fifo, struct arm *cpu, ipc_fifo_t *other) {
     fifo->cpu = cpu;
     struct io_mirror *mirror = cpu->io_mirror;
@@ -17,6 +41,7 @@ void ipc_fifo_clear(ipc_fifo_t *fifo) {
     fifo->head = 0;
     fifo->tail = 0;
     fifo->flags = IPC_FIFO_EMPTY;
+    ipc_fifo_update_status(fifo, 1, 0);
 }
 
 void *ipc_fifo_reset(ipc_fifo_t *fifo) {
@@ -25,6 +50,7 @@ void *ipc_fifo_reset(ipc_fifo_t *fifo) {
     fifo->tail = 0;
     state = (state & 0xfcu) | IPC_FIFO_EMPTY;
     fifo->flags = (uint8_t)state;
+    ipc_fifo_update_status(fifo, 1, 0);
     return fifo;
 }
 
@@ -46,6 +72,7 @@ void ipc_fifo_push(ipc_fifo_t *fifo, uint32_t value) {
     fifo->flags = (uint8_t)flags;
     if (write_fn == read_idx)
         fifo->flags = (uint8_t)(flags | IPC_FIFO_FULL);
+    ipc_fifo_update_status(fifo, 0, (fifo->flags & IPC_FIFO_FULL) != 0);
 }
 
 uint32_t ipc_fifo_recv(ipc_fifo_t *fifo) {
@@ -57,6 +84,7 @@ uint32_t ipc_fifo_recv(ipc_fifo_t *fifo) {
     uint32_t flags = fifo->flags;
     if (flags & IPC_FIFO_EMPTY) {
         first->ipc.ipcfifocnt = (uint16_t)(mark | 0x4000u);
+        ipc_fifo_update_status(fifo, 1, 0);
         return 0;
     }
 
@@ -76,15 +104,12 @@ uint32_t ipc_fifo_recv(ipc_fifo_t *fifo) {
         fifo->flags = (unsigned char)flags;
     }
 
-    second->ipc.ipcfifocnt = (uint16_t)(second->ipc.ipcfifocnt & 0xfffdu);
+    ipc_fifo_update_status(fifo, (fifo->flags & IPC_FIFO_EMPTY) != 0, 0);
 
     if ((fifo->flags & IPC_FIFO_EMPTY) == 0)
         return value;
 
-    first->ipc.ipcfifocnt = (uint16_t)(first->ipc.ipcfifocnt | 0x100u);
-    uint32_t before = second->ipc.ipcfifocnt & 0xffu;
-    second->ipc.ipcfifocnt = (uint16_t)(second->ipc.ipcfifocnt | 1u);
-    if ((before & 2) == 0)
+    if ((second->ipc.ipcfifocnt & 0x004u) == 0)
         return value;
 
     unsigned char *third = (unsigned char *)fifo->cpu;
