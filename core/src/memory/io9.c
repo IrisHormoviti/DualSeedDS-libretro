@@ -565,6 +565,13 @@ void io9_write8(void *ctx, uint32_t reg, uint32_t val)
         return;
     }
 
+    case 0x1a1: {
+        c[IO9_MIRROR + 0x1a1] = (uint8_t)val;
+        if ((bus->io_mirror[0].cart.auxspicnt & 0x8000u) == 0)
+            spi_memory_deselect(&bus->cart->backup);
+        return;
+    }
+
     case 0x1a2: {
         uint32_t ctl = rd16(r + 412);
         uint8_t *b0 = rd_ptr_u8(bd);
