@@ -1256,28 +1256,45 @@ L37730:
                         }
                     }
                     if (found) {
-                        /* The target is part of this compile batch. Patch the
-                         * branch when that block is emitted instead of making
-                         * it use the dispatcher forever. */
                         uint32_t c = d.arena->pending_branch_count;
-                        jit_pending_branch_t *e = &d.arena->pending_branch[c];
-                        e->target_pc = dst;
-                        d.arena->pending_branch_count = c + 1;
-                        x20p->patch_slot = &e->instruction;
-                        x20p->target_code = (uint8_t *)0;
+                        if (c < JIT_PENDING_BRANCHES) {
+                            /* The target is part of this compile batch. Patch
+                             * the branch when that block is emitted instead of
+                             * making it use the dispatcher forever. */
+                            jit_pending_branch_t *e = &d.arena->pending_branch[c];
+                            e->instruction = (uint8_t *)0;
+                            e->target_pc = dst;
+                            d.arena->pending_branch_count = c + 1;
+                            x20p->patch_slot = &e->instruction;
+                            x20p->target_code = (uint8_t *)0;
+                        } else {
+                            x20p->flags |= JIT_LINK_FLAG_DISPATCH;
+                        }
                         r->live_registers = 0x7fff;
                         r->live_flags = 0xf;
                     } else {
                         int deferred = 0;
+                        int mutable_target = (jit_main_ram_bank(dst) >= 0) ||
+                                             ((dst >> 25) == 0 && CPU(ctx)->is_arm9 == 1);
                         void *blk = jit_block_lookup(ctx, dst, &deferred);
                         if (blk != (void *)0) {
-                            uint32_t off = rd32((unsigned char *)blk - 4);
-                            const jit_block_header_t *hdr = (const jit_block_header_t *)(x25p + off);
-                            uint32_t m;
                             x20p->patch_slot = (uint8_t **)0;
-                            m = (hdr->live_registers & 0x7fffu) | r->live_registers;
-                            r->live_registers = (uint16_t)m;
-                            r->live_flags = (uint8_t)(r->live_flags | (uint8_t)hdr->live_flags);
+                            if (mutable_target) {
+                                /* Target blocks in main RAM or ITCM can be
+                                 * overwritten and replaced without recompiling
+                                 * this caller. Keep all registers and flags
+                                 * live across the branch so dead-flag/register
+                                 * elimination cannot go stale. */
+                                r->live_registers = 0x7fff;
+                                r->live_flags = 0xf;
+                            } else {
+                                uint32_t off = rd32((unsigned char *)blk - 4);
+                                const jit_block_header_t *hdr = (const jit_block_header_t *)(x25p + off);
+                                uint32_t m;
+                                m = (hdr->live_registers & 0x7fffu) | r->live_registers;
+                                r->live_registers = (uint16_t)m;
+                                r->live_flags = (uint8_t)(r->live_flags | (uint8_t)hdr->live_flags);
+                            }
                             x20p->target_code = (uint8_t *)blk;
                         } else if (deferred) {
                             /* The eager-target budget postponed this compile.

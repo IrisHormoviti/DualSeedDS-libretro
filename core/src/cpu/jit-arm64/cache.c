@@ -379,6 +379,10 @@ static void jit_deferred_link_apply(void *ctx_v, uint32_t pc,
         uint8_t *branch = entry->branch;
         int64_t delta = (int64_t)(uintptr_t)target_code -
                         (int64_t)(uintptr_t)branch;
+        if (delta < -((int64_t)1 << 27) || delta >= ((int64_t)1 << 27)) {
+            jit_deferred_links[i] = jit_deferred_links[--jit_deferred_link_count];
+            continue;
+        }
         int64_t rounded = delta < 0 ? delta + 3 : delta;
         uint32_t imm = ((uint32_t)(rounded >> 2)) & 0x03ffffffu;
         wr32(branch, 0x14000000u | imm);
@@ -1921,7 +1925,7 @@ uint32_t jit_watch_write_notify(unsigned char *machine, uint32_t dir)
     uint32_t key = rd32(PT(machine)->bus->itcm + (uint64_t)idx * 4u);
     jit_itcm_variant_t *ent = arena->itcm_variant;
     for (uint32_t i = 0; i < busy; i++, ent++) {
-        if (ent->word == key && ent->pc == dir) {
+        if (ent->word == key && ent->pc == dir && ent->block != NULL) {
             arena->itcm_arm_blocks[idx] =
                 (uint32_t)(ent->block - (uint8_t *)arena);
             jit_block_lookup_invalidate(machine, dir);
@@ -1929,20 +1933,10 @@ uint32_t jit_watch_write_notify(unsigned char *machine, uint32_t dir)
         }
     }
 
-    uint32_t slot;
-    if (busy < JIT_ITCM_VARIANTS) {
-        slot = busy;
-        arena->itcm_variant_count = busy + 1u;
-    } else {
-        slot = (uint32_t)(arena->unmapped_2[0]++ % JIT_ITCM_VARIANTS);
-    }
-    jit_itcm_variant_t *entry = &arena->itcm_variant[slot];
-    entry->word = key;
-    entry->pc = dir;
-    arena->itcm_arm_blocks[idx] = 0;
-    jit_block_lookup_invalidate(machine, dir);
-    entry->block = (uint8_t *)((Fn341e0Block)jit_cache_lookup_or_compile)(machine, dir);
-    return 0;
+    /* Fall back to a full flush when overwriting an ITCM word that is not a
+     * known cached variant. This prevents stale multi-word blocks, Thumb
+     * blocks, or direct branches from other regions from executing old code. */
+    return 1;
 }
 
 uint32_t jit_watch_write16(unsigned char *machine, uint32_t dir) {
@@ -2697,6 +2691,7 @@ void jit_cache_flush_arm9_store(uint8_t *ctx, uint32_t address)
                 break;
             }
             entry->pc = 0;
+            entry->offset = 0;
         }
         if (jit_main_ram_pc_affected(entry->pc_2, page, previous_page)) {
             if (jit_redirect_retire_block(arena, entry->offset_2, entry->pc_2,
@@ -2756,7 +2751,7 @@ void jit_cache_flush_arm9_store(uint8_t *ctx, uint32_t address)
         uint32_t start = rd32((uint8_t *)arena + header + 4);
         other->pc = start;
         uint8_t *entry = jit_cache_lookup_or_compile(other, start);
-        other->jit_block = entry + 8;
+        other->jit_block = entry ? entry + 8 : NULL;
     }
 }
 
@@ -2765,79 +2760,59 @@ int32_t jit_cache_flush(uint8_t *ctx, uint32_t arg) {
     uint8_t *mem  = (uint8_t *)CPU(ctx)->bus;
     uint8_t *other = (uint8_t *)CPU(ctx)->partner;
     uint32_t f = arg;
+    int is_one = (CPU(ctx)->is_arm9 == 1);
 
     jit_cache_clear_dispatch(CPU(ctx));
     jit_deferred_link_clear(CPU(ctx)->jit_arena);
-    CPU(ctx)->jit_arena->redirect_stub_count = 0;
 
-    int short_form = 0;
-    if (((f >> 24) & 0xffu) == 2) short_form = 1;
-    else if (f <= 0x2000000u && CPU(ctx)->is_arm9 == 1) short_form = 1;
+    /* Because blocks may hold direct branches across code regions (main RAM,
+     * ITCM, and other), resetting any single region must clear all of them so
+     * no stale direct branch can target recycled arena memory. Only reset
+     * redirect_stub_count alongside the full main_ram_blocks clear, and
+     * recompile entry blocks only after all tables and regions are cleared. */
+    uint32_t pr = CPU(ctx)->is_arm9;
+    uint8_t *primary = (pr == 1) ? ctx : other;
+    uint8_t *per = (pr == 1) ? other : ctx;
+    uint8_t *other_bl = CPU(other)->jit_block;
+    uint32_t other_restart_pc = 0;
+    if (other_bl) {
+        uint8_t *a = (uint8_t *)CPU(other)->jit_arena;
+        uint32_t d = rd32(other_bl - 12);
+        other_restart_pc = rd32(a + d + 4);
+    }
 
-    if (!short_form) {
+    ((fn_memset)sym_libc_memset)(
+        CPU(ctx)->jit_arena->other_blocks, 0, sizeof CPU(ctx)->jit_arena->other_blocks);
 
-        uint32_t pr = CPU(ctx)->is_arm9;
-        ((fn_memset)sym_libc_memset)(
-            CPU(ctx)->jit_arena->other_blocks, 0, sizeof CPU(ctx)->jit_arena->other_blocks);
-        uint8_t *primary = (pr == 1) ? ctx : other;
-        uint8_t *per = (pr == 1) ? other : ctx;
+    for (uint32_t k = SHORT_BLOCK, b = 0; k < LONG_BLOCK; k++, b++) {
+        uint32_t m = PT(ctx)->group_bits[k];
+        if (m) mark_live(m, (uint8_t *)&PT(ctx)->page[(size_t)b * PAGETABLE_GROUP_PAGES],
+                      (uint8_t *)&PT(ctx)->page_bits[(size_t)b * PAGETABLE_GROUP_BIT_WORDS]);
+    }
+    for (uint32_t k = SHORT_BLOCK, b = 0; k < LONG_BLOCK; k++, b++) {
+        uint32_t m = PT(other)->group_bits[k];
+        if (m) mark_live(m, (uint8_t *)&PT(other)->page[(size_t)b * PAGETABLE_GROUP_PAGES],
+                      (uint8_t *)&PT(other)->page_bits[(size_t)b * PAGETABLE_GROUP_BIT_WORDS]);
+    }
 
-        for (uint32_t k = SHORT_BLOCK, b = 0; k < LONG_BLOCK; k++, b++) {
-            uint32_t m = PT(ctx)->group_bits[k];
-            if (m) mark_live(m, (uint8_t *)&PT(ctx)->page[(size_t)b * PAGETABLE_GROUP_PAGES],
-                          (uint8_t *)&PT(ctx)->page_bits[(size_t)b * PAGETABLE_GROUP_BIT_WORDS]);
+    uint32_t *tail_page_bits = &((bus_t *)mem)->shared_wram_page_bits;
+    for (uint32_t j = 0; j < 2 + BUS_VRAM_BITMAP_WORDS; j++) {
+        uint32_t m = tail_page_bits[j];
+        tail_page_bits[j] = 0;
+        if (m) clear_rows(m, bus_code_bits_after_main_ram((bus_t *)mem, j));
+    }
+
+    if (((bus_t *)mem)->slot2_rom != NULL) {
+        uint8_t *rows = ((bus_t *)mem)->slot2_code_bits;
+        uint8_t *mask  = ((bus_t *)mem)->slot2_page_bits;
+        for (uint32_t k = 0; k < 0x200; k++) {
+            uint32_t m = rd32(mask + (size_t)k * 4);
+            wr32(mask + (size_t)k * 4, 0);
+            if (m) clear_rows(m, rows + (size_t)k * 0x1000);
         }
-        for (uint32_t k = SHORT_BLOCK, b = 0; k < LONG_BLOCK; k++, b++) {
-            uint32_t m = PT(other)->group_bits[k];
-            if (m) mark_live(m, (uint8_t *)&PT(other)->page[(size_t)b * PAGETABLE_GROUP_PAGES],
-                          (uint8_t *)&PT(other)->page_bits[(size_t)b * PAGETABLE_GROUP_BIT_WORDS]);
-        }
-
-        uint32_t *tail_page_bits = &((bus_t *)mem)->shared_wram_page_bits;
-        for (uint32_t j = 0; j < 2 + BUS_VRAM_BITMAP_WORDS; j++) {
-            uint32_t m = tail_page_bits[j];
-            tail_page_bits[j] = 0;
-            if (m) clear_rows(m, bus_code_bits_after_main_ram((bus_t *)mem, j));
-        }
-
-        if (((bus_t *)mem)->slot2_rom != NULL) {
-            uint8_t *rows = ((bus_t *)mem)->slot2_code_bits;
-            uint8_t *mask  = ((bus_t *)mem)->slot2_page_bits;
-            for (uint32_t k = 0; k < 0x200; k++) {
-                uint32_t m = rd32(mask + (size_t)k * 4);
-                wr32(mask + (size_t)k * 4, 0);
-                if (m) clear_rows(m, rows + (size_t)k * 0x1000);
-            }
-        }
-
-        jit_arena_regions_pair2((unsigned char *)CPU(ctx)->jit_arena);
-
-        uint8_t *bl = CPU(other)->jit_block;
-        if (bl) {
-            uint32_t pc = CPU(other)->pc;
-            if ((pc >> 24) != 2
-                && (pc > 0x2000000u || CPU(other)->is_arm9 != 1)) {
-                uint8_t *a = (uint8_t *)CPU(other)->jit_arena;
-                uint32_t d = rd32(bl - 12);
-                uint32_t n = rd32(a + d + 4);
-                CPU(other)->pc = n;
-                uint8_t *r = jit_cache_lookup_or_compile(other, n);
-                CPU(other)->jit_block = r + 8;
-            }
-        }
-
-        CPU(per)->jit_swi_entry = (uint8_t *)jit_cache_lookup_or_compile(per, 8);
-        CPU(per)->jit_irq_entry = (uint8_t *)jit_cache_lookup_or_compile(per, 0x18);
-        uint32_t c = CPU(primary)->cp15->exception_vector_base;
-        CPU(primary)->jit_swi_entry = (uint8_t *)jit_cache_lookup_or_compile(primary, c + 8);
-        c = CPU(primary)->cp15->exception_vector_base;
-        CPU(primary)->jit_irq_entry = (uint8_t *)jit_cache_lookup_or_compile(primary, c + 0x18);
-
-        if (f != 0xffffffffu) return 1;
     }
 
     {
-        int is_one = (CPU(ctx)->is_arm9 == 1);
         uint8_t *q = is_one ? ctx : other;
         uint8_t *m2 = (uint8_t *)CPU(q)->bus;
         jit_arena_t *ar = CPU(q)->jit_arena;
@@ -2850,12 +2825,9 @@ int32_t jit_cache_flush(uint8_t *ctx, uint32_t arg) {
         ((fn_memset)sym_libc_memset)(CPU(q)->itcm_thumb_blocks, 0, 0x10000);
         ar->itcm_variant_count = 0;
         ar->unmapped_2[0] = 0;
-        jit_arena_regions_pair1((unsigned char *)ar);
-
-        if (is_one && (f >> 25) == 0)
-            return (CPU(ctx)->pc >> 25) == 0;
     }
 
+    CPU(ctx)->jit_arena->redirect_stub_count = 0;
     ((fn_memset)sym_libc_memset)(
         CPU(ctx)->jit_arena->main_ram_blocks, 0, sizeof CPU(ctx)->jit_arena->main_ram_blocks);
 
@@ -2878,24 +2850,25 @@ int32_t jit_cache_flush(uint8_t *ctx, uint32_t arg) {
         if (m) clear_rows(m, (uint8_t *)((bus_t *)mem)->itcm_code_bits);
     }
 
+    jit_arena_regions_pair2((unsigned char *)CPU(ctx)->jit_arena);
+    jit_arena_regions_pair1((unsigned char *)CPU(ctx)->jit_arena);
     jit_arena_regions_pair0((unsigned char *)CPU(ctx)->jit_arena);
 
-    {
-        uint8_t *bl = CPU(other)->jit_block;
-        if (bl) {
-            uint32_t pc = CPU(other)->pc;
-            int needed = ((pc >> 24) == 2);
-            if (!needed && (pc >> 25) == 0 && CPU(other)->is_arm9 == 1) needed = 1;
-            if (needed) {
-                uint8_t *a = (uint8_t *)CPU(other)->jit_arena;
-                uint32_t d = rd32(bl - 12);
-                uint32_t n = rd32(a + d + 4);
-                CPU(other)->pc = n;
-                uint8_t *r = jit_cache_lookup_or_compile(other, n);
-                CPU(other)->jit_block = r + 8;
-            }
-        }
+    if (other_bl) {
+        CPU(other)->pc = other_restart_pc;
+        uint8_t *r = jit_cache_lookup_or_compile(other, other_restart_pc);
+        CPU(other)->jit_block = r ? r + 8 : NULL;
     }
+
+    CPU(per)->jit_swi_entry = (uint8_t *)jit_cache_lookup_or_compile(per, 8);
+    CPU(per)->jit_irq_entry = (uint8_t *)jit_cache_lookup_or_compile(per, 0x18);
+    uint32_t c = CPU(primary)->cp15->exception_vector_base;
+    CPU(primary)->jit_swi_entry = (uint8_t *)jit_cache_lookup_or_compile(primary, c + 8);
+    c = CPU(primary)->cp15->exception_vector_base;
+    CPU(primary)->jit_irq_entry = (uint8_t *)jit_cache_lookup_or_compile(primary, c + 0x18);
+
+    if (is_one && (f >> 25) == 0)
+        return (CPU(ctx)->pc >> 25) == 0;
     return 1;
 }
 #undef SHORT_BLOCK
@@ -2913,19 +2886,50 @@ void jit_link_pending_branches(void *ctx)
     uint32_t n = ar->pending_branch_count;
     if (n == 0) return;
 
-    jit_pending_branch_t *p = ar->pending_branch;
-    for (;;) {
-
-        uint8_t *dest = jit_cache_lookup_or_compile(ctx, p->target_pc);
-        if (dest) {
-
-            uint8_t *ins = p->instruction;
-            uint32_t v   = rd32(ins);
-            uint32_t d   = (uint32_t)(dest - ins);
-            wr32(ins, (v & ~IMM26) | ((d >> 2) & IMM26));
+    jit_pending_branch_t local_stack[64];
+    jit_pending_branch_t *list = local_stack;
+    int heap_alloc = 0;
+    if (n > 64) {
+        typedef void *(*fn_malloc)(size_t);
+        list = (jit_pending_branch_t *)((fn_malloc)sym_libc_malloc)(
+            (size_t)n * sizeof(jit_pending_branch_t));
+        if (!list) {
+            ar->pending_branch_count = 0;
+            return;
         }
-        if (--n == 0) return;
-        p++;
+        heap_alloc = 1;
+    }
+
+    memcpy(list, ar->pending_branch, (size_t)n * sizeof(jit_pending_branch_t));
+    ar->pending_branch_count = 0;
+
+    jit_code_range_t ranges[32];
+    size_t range_count = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint8_t *ins = list[i].instruction;
+        if (!ins)
+            continue;
+        uint8_t *dest = jit_cache_lookup_or_compile(ctx, list[i].target_pc);
+        if (!dest)
+            continue;
+        int64_t delta = (int64_t)(uintptr_t)dest - (int64_t)(uintptr_t)ins;
+        if (delta < -((int64_t)1 << 27) || delta >= ((int64_t)1 << 27))
+            continue;
+        uint32_t v = rd32(ins);
+        int64_t rounded = delta < 0 ? delta + 3 : delta;
+        wr32(ins, (v & ~IMM26) | (((uint32_t)(rounded >> 2)) & IMM26));
+        if (range_count == sizeof ranges / sizeof ranges[0]) {
+            flush_code_ranges(ranges, range_count);
+            range_count = 0;
+        }
+        ranges[range_count++] = (jit_code_range_t){ins, ins + 4};
+    }
+
+    if (range_count)
+        flush_code_ranges(ranges, range_count);
+    if (heap_alloc) {
+        typedef void (*fn_free)(void *);
+        ((fn_free)sym_libc_free)(list);
     }
 }
 #undef IMM26
