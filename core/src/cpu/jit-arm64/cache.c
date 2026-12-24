@@ -63,7 +63,7 @@ static uint64_t jit_native_hash_u64(uint64_t hash, uint64_t value);
 /* Bound speculative branch-target compiles during each emulated frame. */
 #define JIT_EAGER_TARGETS_PER_FRAME 64u
 #define JIT_NATIVE_CACHE_MAGIC 0x4e4a5344u
-#define JIT_NATIVE_CACHE_VERSION 3u
+#define JIT_NATIVE_CACHE_VERSION 4u
 #ifndef SEEDLESS_JIT_NATIVE_CACHE_ABI
 #define SEEDLESS_JIT_NATIVE_CACHE_ABI UINT64_C(0)
 #endif
@@ -241,7 +241,7 @@ static jit_deferred_link_t jit_deferred_links[JIT_DEFERRED_LINKS];
 static uint32_t jit_deferred_link_count;
 
 #define JIT_MAIN_RAM_PAGES 64u
-#define JIT_REDIRECT_STUBS 4096u
+#define JIT_REDIRECT_STUBS 32768u
 #define JIT_REDIRECT_STUB_WORDS 4u
 #define JIT_REDIRECT_STUB_BYTES \
     (JIT_REDIRECT_STUBS * JIT_REDIRECT_STUB_WORDS * 4u)
@@ -2658,7 +2658,7 @@ void jit_cache_flush_arm9_store(uint8_t *ctx, uint32_t address)
      * mappings, shared dependencies, and reclamation of the host arena. */
     if (bank < 0 || arena->main_ram_cross_bank_code ||
         mapped != main_ram + (address & ram_mask) ||
-        code->table - code->code < JIT_CODE_MAIN_RAM_SIZE / 4) {
+        code->table - code->code < JIT_CODE_MAIN_RAM_SIZE / 16) {
         (void)jit_cache_flush(ctx, address);
         return;
     }

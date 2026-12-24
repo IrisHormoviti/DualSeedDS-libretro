@@ -48,7 +48,20 @@ static void notify(arm_t *cpu, uint32_t bit) {
     uint32_t v = r->irq.if_pending | bit;
     r->irq.if_pending = (v);
     if ((uint8_t)cpu->halt_flags & 4) return;
-    cpu->irq_pending = (r->irq.ie & v) & (0u - r->irq.ime);
+    uint32_t masked = r->irq.ie & v;
+    cpu->irq_pending = masked & (0u - r->irq.ime);
+    /* HALTCNT sleep mode exits on (IE & IF) even when IME is 0. Without
+     * this, a lid-open IRQ arriving while IME == 0 leaves irq_pending == 0,
+     * so drain_queue() never clears halt_flags == 2 or restarts ARM7. */
+    if (bit == 0x400000u && masked != 0 && cpu->is_arm9 == 0 &&
+        (cpu->halt_flags & 2u) != 0 && r->irq.ime == 0) {
+        arm_t *other = cpu->partner;
+        cpu->halt_flags = 0;
+        cpu->wake_flags = 0;
+        if (other != NULL)
+            other->halt_flags &= ~2u;
+        sched_event_insert(cpu->machine, NULL);
+    }
 }
 
 static void check_keycnt(const uint8_t *reg, arm_t *cpu, uint32_t keys) {

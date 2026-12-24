@@ -562,7 +562,12 @@ void jit_emit_link_queue_entry(jit_emitter_t *ctx) {
     }
 
     if (target != 0) {
-        if ((uint8_t)entry->flags & 1)
+        /* Retired main-RAM blocks only patch their entry word (+0) to jump to
+         * a redirect trampoline. Keep direct links to main RAM at +0 so a
+         * fallthrough/tail branch cannot skip the trampoline and execute stale
+         * code after an overlay or data write. */
+        if (((uint8_t)entry->flags & JIT_LINK_FLAG_THUMB) &&
+            jit_main_ram_bank(entry->target_pc) < 0)
             target = target + 8;
     }
 
